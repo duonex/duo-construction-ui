@@ -1,93 +1,148 @@
+import { useEffect, useState } from 'react';
+import { KeyRound, Save, SlidersHorizontal, UserRound } from 'lucide-react';
+import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
-import { User, Bell, Lock, Palette } from 'lucide-react';
+import { useAction, useApiQuery } from '@/hooks/use-api';
+import { api } from '@/lib/api';
+import { roleLabel } from '@/lib/access';
+import { applyTheme } from '@/lib/theme';
+import type { UserMaster, UserSettings } from '@/lib/types';
+import { Button, Card, Checkbox, Input, PageHeader, Select, Spinner, TextArea } from '@/components/erp/ui';
 
 export default function SettingsPage() {
-  const { user } = useAuth();
-
   return (
-    <div className="space-y-6 max-w-2xl">
-      {/* Header */}
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">Settings</h1>
-        <p className="text-muted-foreground">Manage your account and preferences</p>
-      </div>
-
-      {/* Profile Section */}
-      <div className="stats-card">
-        <div className="flex items-center gap-4 mb-6">
-          <div className="w-16 h-16 rounded-xl bg-primary/10 flex items-center justify-center">
-            <span className="text-2xl font-bold text-primary">
-              {user?.name?.charAt(0) || 'U'}
-            </span>
-          </div>
-          <div>
-            <h2 className="text-lg font-semibold text-foreground">{user?.name}</h2>
-            <p className="text-muted-foreground">{user?.email}</p>
-            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-primary/10 text-primary mt-2">
-              {user?.role}
-            </span>
-          </div>
+    <div className="space-y-6 max-w-5xl">
+      <PageHeader title="Settings" subtitle="Your profile, password and preferences" />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <Profile />
+        <div className="space-y-6">
+          <Password />
+          <Preferences />
         </div>
-      </div>
-
-      {/* Settings Sections */}
-      <div className="space-y-4">
-        <SettingsSection
-          icon={User}
-          title="Profile Settings"
-          description="Update your personal information"
-        />
-        <SettingsSection
-          icon={Bell}
-          title="Notifications"
-          description="Configure alert preferences"
-        />
-        <SettingsSection
-          icon={Lock}
-          title="Security"
-          description="Password and authentication settings"
-        />
-        <SettingsSection
-          icon={Palette}
-          title="Appearance"
-          description="Theme and display preferences"
-        />
-      </div>
-
-      {/* Demo Notice */}
-      <div className="stats-card bg-muted/50">
-        <p className="text-sm text-muted-foreground text-center">
-          This is a demo system. Settings are for display purposes only.
-        </p>
       </div>
     </div>
   );
 }
 
-interface SettingsSectionProps {
-  icon: React.ElementType;
-  title: string;
-  description: string;
+function Profile() {
+  const { user, reload } = useAuth();
+  const { data, isLoading } = useApiQuery<UserMaster>('/auth/profile');
+  const [f, setF] = useState({ name: '', email: '', phone: '', address: '' });
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    if (data) setF({ name: data.name ?? '', email: data.email ?? '', phone: data.phone ?? '', address: data.address ?? '' });
+  }, [data]);
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await api.put('/auth/profile', { name: f.name, email: f.email || null, phone: f.phone || null, address: f.address || null });
+      await reload();
+      toast.success('Profile updated');
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Card title="Profile" actions={<UserRound className="w-5 h-5 text-muted-foreground" />}>
+      {isLoading ? (
+        <Spinner />
+      ) : (
+        <form onSubmit={save} className="space-y-4">
+          <div className="rounded-xl bg-muted/50 p-3 text-xs text-muted-foreground">
+            <span className="font-mono">{user?.code}</span> · {roleLabel(user)} · signs in as <span className="font-mono">{user?.username ?? user?.email}</span>
+          </div>
+          <Input label="Name" required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+          <Input label="Email" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
+          <Input label="Phone" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
+          <TextArea label="Address" rows={2} value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} />
+          <Button type="submit" icon={Save} loading={saving}>
+            Save profile
+          </Button>
+        </form>
+      )}
+    </Card>
+  );
 }
 
-function SettingsSection({ icon: Icon, title, description }: SettingsSectionProps) {
+function Password() {
+  const { logout } = useAuth();
+  const [f, setF] = useState({ current_password: '', new_password: '', confirm: '' });
+  const [saving, setSaving] = useState(false);
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (f.new_password !== f.confirm) {
+      toast.error('New passwords do not match');
+      return;
+    }
+    setSaving(true);
+    try {
+      await api.post('/auth/change-password', { current_password: f.current_password, new_password: f.new_password });
+      toast.success('Password changed — please sign in again');
+      await logout();
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
   return (
-    <div className="stats-card flex items-center gap-4 cursor-pointer hover:border-primary/30 border border-transparent transition-colors">
-      <div className="w-10 h-10 rounded-lg bg-muted flex items-center justify-center">
-        <Icon className="w-5 h-5 text-muted-foreground" />
-      </div>
-      <div className="flex-1">
-        <h3 className="font-medium text-foreground">{title}</h3>
-        <p className="text-sm text-muted-foreground">{description}</p>
-      </div>
-      <svg
-        className="w-5 h-5 text-muted-foreground"
-        fill="none"
-        stroke="currentColor"
-        viewBox="0 0 24 24"
-      >
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-      </svg>
-    </div>
+    <Card title="Change password" actions={<KeyRound className="w-5 h-5 text-muted-foreground" />}>
+      <form onSubmit={save} className="space-y-4">
+        <Input label="Current password" type="password" autoComplete="current-password" required value={f.current_password} onChange={(e) => setF({ ...f, current_password: e.target.value })} />
+        <Input label="New password" type="password" autoComplete="new-password" required minLength={6} value={f.new_password} onChange={(e) => setF({ ...f, new_password: e.target.value })} />
+        <Input label="Confirm new password" type="password" autoComplete="new-password" required value={f.confirm} onChange={(e) => setF({ ...f, confirm: e.target.value })} />
+        <Button type="submit" loading={saving}>
+          Change password
+        </Button>
+      </form>
+    </Card>
+  );
+}
+
+function Preferences() {
+  const { data, isLoading } = useApiQuery<UserSettings>('/settings');
+  const act = useAction(['/settings']);
+  const save = (patch: Partial<UserSettings>) => {
+    act.mutate({ method: 'put', path: '/settings', body: patch, success: 'Preferences saved' });
+    if (patch.theme) applyTheme(patch.theme);
+  };
+
+  return (
+    <Card title="Preferences" actions={<SlidersHorizontal className="w-5 h-5 text-muted-foreground" />}>
+      {isLoading || !data ? (
+        <Spinner />
+      ) : (
+        <div className="space-y-4">
+          <Checkbox label="Email notifications" checked={data.email_notifications} onChange={(v) => save({ email_notifications: v })} />
+          <Checkbox label="SMS notifications" checked={data.sms_notifications} onChange={(v) => save({ sms_notifications: v })} />
+          <Select
+            label="Theme"
+            value={data.theme}
+            onChange={(e) => save({ theme: e.target.value })}
+            options={[
+              { value: 'light', label: 'Light' },
+              { value: 'dark', label: 'Dark' },
+              { value: 'system', label: 'Follow system' },
+            ]}
+          />
+          <Select
+            label="Language"
+            value={data.language}
+            onChange={(e) => save({ language: e.target.value })}
+            hint="Stored for future translations; the app is in English today"
+            options={[
+              { value: 'en', label: 'English' },
+              { value: 'ta', label: 'தமிழ் (Tamil)' },
+              { value: 'hi', label: 'हिन्दी (Hindi)' },
+            ]}
+          />
+        </div>
+      )}
+    </Card>
   );
 }

@@ -1,0 +1,401 @@
+import { useEffect, useMemo, useState } from 'react';
+import { CalendarCheck, CheckCheck, ChevronLeft, ChevronRight, Download, Info, Save, Users } from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
+import { useAction, useApiQuery } from '@/hooks/use-api';
+import { useProjectOptions } from '@/hooks/use-lookups';
+import { hasRole, ROLE, SITE_ROLES } from '@/lib/access';
+import { date as fmtDate, toInputDate } from '@/lib/format';
+import type { Attendance, AttendanceMonthly, AttendanceRoster, AttendanceStatus } from '@/lib/types';
+import { Button, Callout, Card, DataTable, Empty, FilterBar, IconButton, inputClass, PageHeader, SearchBox, Segmented, Select, SkeletonRows, StatusBadge, Tabs } from '@/components/erp/ui';
+import { MonthPicker } from '@/components/erp/billing';
+
+const STATUS_OPTS: { value: AttendanceStatus; label: string; className: string; title: string }[] = [
+  { value: 'PRESENT', label: 'P', className: 'bg-emerald-600 text-white', title: 'Present' },
+  { value: 'HALF_DAY', label: '½', className: 'bg-amber-500 text-white', title: 'Half day' },
+  { value: 'ABSENT', label: 'A', className: 'bg-red-600 text-white', title: 'Absent' },
+  { value: 'LEAVE', label: 'L', className: 'bg-sky-600 text-white', title: 'Paid leave' },
+  { value: 'HOLIDAY', label: 'H', className: 'bg-slate-500 text-white', title: 'Holiday / week off' },
+];
+const CELL: Record<AttendanceStatus, string> = {
+  PRESENT: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300',
+  HALF_DAY: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
+  ABSENT: 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300',
+  LEAVE: 'bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-300',
+  HOLIDAY: 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
+};
+const SHORT: Record<AttendanceStatus, string> = { PRESENT: 'P', HALF_DAY: '½', ABSENT: 'A', LEAVE: 'L', HOLIDAY: 'H' };
+
+type Tab = 'daily' | 'monthly' | 'mine';
+
+export default function AttendancePage() {
+  const { user } = useAuth();
+  const marker = hasRole(user, ROLE.ACCOUNTANT, ...SITE_ROLES);
+  const [tab, setTab] = useState<Tab>(marker ? 'daily' : 'mine');
+
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Attendance" subtitle="Daily muster roll for staff and labour. Payroll is calculated from these records." />
+      <Tabs<Tab>
+        tabs={[...(marker ? [{ value: 'daily' as Tab, label: 'Daily register' }, { value: 'monthly' as Tab, label: 'Monthly sheet' }] : []), { value: 'mine', label: marker ? 'Records' : 'My attendance' }]}
+        value={tab}
+        onChange={setTab}
+      />
+      {tab === 'daily' && <DailyRegister />}
+      {tab === 'monthly' && <MonthlySheet />}
+      {tab === 'mine' && <Records />}
+    </div>
+  );
+}
+
+/* ───────────── Daily register ───────────── */
+
+type Draft = { status: AttendanceStatus | null; check_in: string; check_out: string; overtime_hours: string; notes: string };
+const fromRecord = (a: Attendance | null): Draft => ({
+  status: a?.status ?? null,
+  check_in: a?.check_in ?? '',
+  check_out: a?.check_out ?? '',
+  overtime_hours: a && Number(a.overtime_hours) ? String(Number(a.overtime_hours)) : '',
+  notes: a?.notes ?? '',
+});
+const same = (a: Draft, b: Draft) => a.status === b.status && a.check_in === b.check_in && a.check_out === b.check_out && (Number(a.overtime_hours) || 0) === (Number(b.overtime_hours) || 0) && a.notes === b.notes;
+
+function DailyRegister() {
+  const [day, setDay] = useState(toInputDate(new Date()));
+  const [projectId, setProjectId] = useState('');
+  const [search, setSearch] = useState('');
+  const projects = useProjectOptions({ openOnly: true });
+  const roster = useApiQuery<AttendanceRoster>('/attendance/roster', { date: day, project_id: projectId || undefined });
+  const act = useAction(['/attendance', '/payroll', '/payslips']);
+  const [drafts, setDrafts] = useState<Record<number, Draft>>({});
+
+  const saved = useMemo(() => Object.fromEntries((roster.data?.rows ?? []).map((r) => [r.employee.id, fromRecord(r.attendance)])), [roster.data]);
+  useEffect(() => setDrafts(saved), [saved]);
+
+  const rows = (roster.data?.rows ?? []).filter((r) => {
+    const q = search.trim().toLowerCase();
+    return !q || `${r.employee.name} ${r.employee.code ?? ''} ${r.employee.designation ?? ''}`.toLowerCase().includes(q);
+  });
+  const changed = Object.keys(drafts).filter((id) => drafts[+id]?.status && (!saved[+id] || !same(drafts[+id], saved[+id])));
+  const canMark = !!roster.data?.can_mark;
+  const today = toInputDate(new Date());
+
+  const set = (id: number, patch: Partial<Draft>) => setDrafts((d) => ({ ...d, [id]: { ...(d[id] ?? fromRecord(null)), ...patch } }));
+  const markAll = (status: AttendanceStatus, onlyUnmarked: boolean) =>
+    setDrafts((d) => {
+      const next = { ...d };
+      for (const r of rows) if (!onlyUnmarked || !next[r.employee.id]?.status) next[r.employee.id] = { ...(next[r.employee.id] ?? fromRecord(null)), status };
+      return next;
+    });
+  const shift = (n: number) => {
+    const d = new Date(day);
+    d.setDate(d.getDate() + n);
+    setDay(toInputDate(d));
+  };
+
+  const counts = STATUS_OPTS.map((s) => ({ ...s, n: Object.values(drafts).filter((d) => d.status === s.value).length }));
+  const unmarked = (roster.data?.rows ?? []).filter((r) => !drafts[r.employee.id]?.status).length;
+
+  const save = () =>
+    act.mutate({
+      method: 'put',
+      path: '/attendance',
+      body: {
+        date: day,
+        project_id: projectId ? Number(projectId) : undefined,
+        entries: changed.map((id) => {
+          const d = drafts[+id];
+          return { user_master_id: +id, status: d.status, check_in: d.check_in || null, check_out: d.check_out || null, overtime_hours: Number(d.overtime_hours) || 0, notes: d.notes || null };
+        }),
+      },
+      success: `Attendance saved for ${changed.length} ${changed.length === 1 ? 'person' : 'people'}`,
+    });
+
+  return (
+    <div className="space-y-4">
+      <FilterBar>
+        <div className="inline-flex items-center gap-1 rounded-xl border border-border bg-card p-1">
+          <IconButton icon={ChevronLeft} title="Previous day" onClick={() => shift(-1)} />
+          <input type="date" value={day} max={today} onChange={(e) => e.target.value && setDay(e.target.value)} className="bg-transparent text-sm font-semibold px-1 focus:outline-none" />
+          <IconButton icon={ChevronRight} title="Next day" onClick={() => shift(1)} disabled={day >= today} />
+          {day !== today && (
+            <button type="button" onClick={() => setDay(today)} className="text-xs px-2 py-1 rounded-lg hover:bg-muted text-primary font-medium">
+              Today
+            </button>
+          )}
+        </div>
+        <Select options={projects.options} placeholder="All sites" value={projectId} onChange={(e) => setProjectId(e.target.value)} />
+        <SearchBox value={search} onChange={setSearch} placeholder="Search name, code, designation…" />
+      </FilterBar>
+
+      <div className="flex flex-wrap items-center gap-2">
+        {counts.map((c) => (
+          <span key={c.value} className={`text-xs font-semibold rounded-full px-3 py-1 ${CELL[c.value]}`}>
+            {c.title}: {c.n}
+          </span>
+        ))}
+        <span className={`text-xs font-semibold rounded-full px-3 py-1 ${unmarked ? 'bg-muted text-foreground ring-1 ring-amber-400' : 'bg-muted text-muted-foreground'}`}>Not marked: {unmarked}</span>
+        {canMark && rows.length > 0 && (
+          <div className="ml-auto flex gap-2">
+            <Button variant="outline" size="sm" icon={CheckCheck} onClick={() => markAll('PRESENT', true)}>
+              Unmarked → Present
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => markAll('HOLIDAY', false)}>
+              Whole day holiday
+            </Button>
+          </div>
+        )}
+      </div>
+
+      {!canMark && roster.data && <Callout icon={Info}>You can view this register but not change it.</Callout>}
+
+      <div className="bg-card rounded-xl border border-border/60 overflow-hidden" style={{ boxShadow: 'var(--shadow-card)' }}>
+        {roster.isLoading ? (
+          <SkeletonRows rows={8} cols={5} />
+        ) : !rows.length ? (
+          <Empty title="No employees to mark" hint={projectId ? 'Nobody is assigned to this site. Add members on the project page.' : 'Add employees under User Masters → Employees.'} />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="data-table text-sm">
+              <thead>
+                <tr>
+                  <th>Employee</th>
+                  <th>Status</th>
+                  <th className="w-28">In</th>
+                  <th className="w-28">Out</th>
+                  <th className="w-24">OT hrs</th>
+                  <th>Notes</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map(({ employee: e }) => {
+                  const d = drafts[e.id] ?? fromRecord(null);
+                  const dirty = d.status && (!saved[e.id] || !same(d, saved[e.id]));
+                  return (
+                    <tr key={e.id} className={dirty ? 'bg-primary/5' : ''}>
+                      <td>
+                        <div className="flex items-center gap-3">
+                          <div className="w-8 h-8 rounded-full bg-primary/10 text-primary font-bold text-xs flex items-center justify-center shrink-0">{e.name.charAt(0)}</div>
+                          <div className="min-w-0">
+                            <p className="font-medium text-foreground truncate">
+                              {e.name} {dirty && <span className="text-[10px] text-primary font-semibold ml-1">● unsaved</span>}
+                            </p>
+                            <p className="text-xs text-muted-foreground truncate">
+                              {[e.code, e.designation, e.salary_type ? `${e.salary_type.toLowerCase()}ly paid` : null].filter(Boolean).join(' · ')}
+                            </p>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        {canMark ? (
+                          <Segmented size="sm" options={STATUS_OPTS} value={d.status} onChange={(v) => set(e.id, { status: v })} />
+                        ) : (
+                          <StatusBadge status={d.status} />
+                        )}
+                      </td>
+                      <td>
+                        <input type="time" disabled={!canMark} className={`${inputClass} !py-1.5 !px-2`} value={d.check_in} onChange={(ev) => set(e.id, { check_in: ev.target.value })} />
+                      </td>
+                      <td>
+                        <input type="time" disabled={!canMark} className={`${inputClass} !py-1.5 !px-2`} value={d.check_out} onChange={(ev) => set(e.id, { check_out: ev.target.value })} />
+                      </td>
+                      <td>
+                        <input type="number" min="0" max="16" step="0.5" disabled={!canMark} className={`${inputClass} !py-1.5 !px-2 text-right`} value={d.overtime_hours} onChange={(ev) => set(e.id, { overtime_hours: ev.target.value })} />
+                      </td>
+                      <td>
+                        <input disabled={!canMark} className={`${inputClass} !py-1.5 !px-2 min-w-[140px]`} value={d.notes} placeholder="—" onChange={(ev) => set(e.id, { notes: ev.target.value })} />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {canMark && changed.length > 0 && (
+        <div className="sticky bottom-0 z-10 -mx-4 lg:-mx-6 px-4 lg:px-6 py-3 bg-card/95 backdrop-blur border-t border-border flex items-center justify-between gap-3">
+          <p className="text-sm text-muted-foreground">
+            <b className="text-foreground">{changed.length}</b> unsaved {changed.length === 1 ? 'change' : 'changes'} for {fmtDate(day)}
+          </p>
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => setDrafts(saved)}>
+              Discard
+            </Button>
+            <Button icon={Save} loading={act.isPending} onClick={save}>
+              Save attendance
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ───────────── Monthly sheet ───────────── */
+
+function MonthlySheet() {
+  const now = new Date();
+  const [month, setMonth] = useState(now.getMonth() + 1);
+  const [year, setYear] = useState(now.getFullYear());
+  const [projectId, setProjectId] = useState('');
+  const projects = useProjectOptions();
+  const q = useApiQuery<AttendanceMonthly>('/attendance/monthly', { month, year, project_id: projectId || undefined });
+  const days = q.data?.days_in_month ?? 0;
+  const dayNums = Array.from({ length: days }, (_, i) => i + 1);
+  const weekday = (d: number) => new Date(year, month - 1, d).getDay();
+
+  const exportCsv = () => {
+    if (!q.data) return;
+    const head = ['Code', 'Name', ...dayNums.map(String), 'Present', 'Half', 'Absent', 'Leave', 'Holiday', 'OT hrs', 'Unmarked'];
+    const lines = q.data.rows.map((r) => [
+      r.employee.code ?? '',
+      r.employee.name,
+      ...dayNums.map((d) => (r.days[d] ? SHORT[r.days[d]] : '')),
+      r.totals.PRESENT,
+      r.totals.HALF_DAY,
+      r.totals.ABSENT,
+      r.totals.LEAVE,
+      r.totals.HOLIDAY,
+      r.totals.overtime_hours,
+      r.unmarked,
+    ]);
+    const csv = [head, ...lines].map((l) => l.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    a.download = `attendance-${year}-${String(month).padStart(2, '0')}.csv`;
+    a.click();
+  };
+
+  return (
+    <div className="space-y-4">
+      <FilterBar>
+        <MonthPicker
+          month={month}
+          year={year}
+          onChange={(m, y) => {
+            setMonth(m);
+            setYear(y);
+          }}
+        />
+        <Select options={projects.options} placeholder="All sites" value={projectId} onChange={(e) => setProjectId(e.target.value)} />
+        <div className="ml-auto">
+          <Button variant="outline" icon={Download} onClick={exportCsv} disabled={!q.data?.rows.length}>
+            Export CSV
+          </Button>
+        </div>
+      </FilterBar>
+      <div className="flex flex-wrap gap-2 text-xs">
+        {STATUS_OPTS.map((s) => (
+          <span key={s.value} className={`rounded px-2 py-0.5 font-semibold ${CELL[s.value]}`}>
+            {s.label} = {s.title}
+          </span>
+        ))}
+      </div>
+      <Card className="!p-0 overflow-hidden">
+        {q.isLoading ? (
+          <SkeletonRows rows={8} cols={8} />
+        ) : !q.data?.rows.length ? (
+          <Empty title="No employees" />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="text-xs border-collapse w-full">
+              <thead>
+                <tr className="bg-muted/50">
+                  <th className="sticky left-0 bg-muted z-10 text-left px-3 py-2 min-w-[180px] font-semibold">Employee</th>
+                  {dayNums.map((d) => (
+                    <th key={d} className={`px-0.5 py-2 w-7 text-center font-semibold ${weekday(d) === 0 ? 'text-destructive' : 'text-muted-foreground'}`}>
+                      {d}
+                    </th>
+                  ))}
+                  <th className="px-2 py-2 text-center font-semibold" title="Present">P</th>
+                  <th className="px-2 py-2 text-center font-semibold" title="Half days">½</th>
+                  <th className="px-2 py-2 text-center font-semibold" title="Absent">A</th>
+                  <th className="px-2 py-2 text-center font-semibold" title="Leave">L</th>
+                  <th className="px-2 py-2 text-center font-semibold" title="Holiday">H</th>
+                  <th className="px-2 py-2 text-center font-semibold" title="Overtime hours">OT</th>
+                  <th className="px-2 py-2 text-center font-semibold" title="Days not marked">?</th>
+                </tr>
+              </thead>
+              <tbody>
+                {q.data.rows.map((r) => (
+                  <tr key={r.employee.id} className="border-t border-border hover:bg-muted/30">
+                    <td className="sticky left-0 bg-card z-10 px-3 py-1.5">
+                      <p className="font-medium text-foreground text-sm truncate">{r.employee.name}</p>
+                      <p className="text-muted-foreground">{r.employee.designation ?? r.employee.code}</p>
+                    </td>
+                    {dayNums.map((d) => {
+                      const s = r.days[d];
+                      return (
+                        <td key={d} className="p-0.5 text-center">
+                          <span className={`inline-flex w-6 h-6 items-center justify-center rounded font-bold ${s ? CELL[s] : weekday(d) === 0 ? 'bg-muted/60 text-muted-foreground/40' : 'text-muted-foreground/30'}`}>
+                            {s ? SHORT[s] : '·'}
+                          </span>
+                        </td>
+                      );
+                    })}
+                    <td className="px-2 text-center font-semibold text-emerald-700">{r.totals.PRESENT}</td>
+                    <td className="px-2 text-center">{r.totals.HALF_DAY}</td>
+                    <td className="px-2 text-center text-destructive">{r.totals.ABSENT}</td>
+                    <td className="px-2 text-center">{r.totals.LEAVE}</td>
+                    <td className="px-2 text-center">{r.totals.HOLIDAY}</td>
+                    <td className="px-2 text-center">{r.totals.overtime_hours}</td>
+                    <td className={`px-2 text-center ${r.unmarked ? 'text-amber-600 font-semibold' : 'text-muted-foreground'}`}>{r.unmarked}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+/* ───────────── Records list ───────────── */
+
+function Records() {
+  const now = new Date();
+  const [from, setFrom] = useState(toInputDate(new Date(now.getFullYear(), now.getMonth(), 1)));
+  const [to, setTo] = useState(toInputDate(now));
+  const [status, setStatus] = useState('');
+  const q = useApiQuery<Attendance[]>('/attendance', { from, to, status: status || undefined });
+  const rows = q.data ?? [];
+  const total = (s: AttendanceStatus) => rows.filter((r) => r.status === s).length;
+  return (
+    <div className="space-y-4">
+      <FilterBar>
+        <input type="date" className={`${inputClass} !w-auto`} value={from} onChange={(e) => setFrom(e.target.value)} />
+        <span className="text-muted-foreground text-sm">to</span>
+        <input type="date" className={`${inputClass} !w-auto`} value={to} onChange={(e) => setTo(e.target.value)} />
+        <Select options={STATUS_OPTS.map((s) => ({ value: s.value, label: s.title }))} placeholder="Any status" value={status} onChange={(e) => setStatus(e.target.value)} />
+      </FilterBar>
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+        {STATUS_OPTS.map((s) => (
+          <div key={s.value} className={`rounded-xl px-4 py-3 ${CELL[s.value]}`}>
+            <p className="text-xs font-semibold">{s.title}</p>
+            <p className="text-xl font-bold">{total(s.value)}</p>
+          </div>
+        ))}
+      </div>
+      <DataTable
+        rows={rows}
+        loading={q.isLoading}
+        error={q.error}
+        empty={<Empty title="No attendance in this period" icon={CalendarCheck} />}
+        columns={[
+          { header: 'Date', cell: (r) => fmtDate(r.date), sort: (r) => r.date },
+          { header: 'Employee', cell: (r) => r.employee?.name ?? '—', sort: (r) => r.employee?.name },
+          { header: 'Status', cell: (r) => <StatusBadge status={r.status} />, sort: (r) => r.status },
+          { header: 'Site', cell: (r) => r.project?.name ?? '—' },
+          { header: 'In / Out', cell: (r) => (r.check_in || r.check_out ? `${r.check_in ?? '—'} – ${r.check_out ?? '—'}` : '—') },
+          { header: 'OT', cell: (r) => (Number(r.overtime_hours) ? `${Number(r.overtime_hours)} h` : '—') },
+          { header: 'Notes', cell: (r) => <span className="text-muted-foreground">{r.notes ?? ''}</span> },
+        ]}
+      />
+      <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+        <Users className="w-3.5 h-3.5" /> Showing records you are allowed to see.
+      </p>
+    </div>
+  );
+}

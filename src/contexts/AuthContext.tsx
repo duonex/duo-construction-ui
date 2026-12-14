@@ -1,101 +1,85 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import { User, getAuthenticatedUser, logout as logoutStorage, getUsers, initializeDemoData } from '@/lib/storage';
-import { hashPassword, signToken, verifyToken } from '@/lib/authUtils';
+import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { api, ApiError, setSessionExpiredHandler, tokens } from '@/lib/api';
+import type { AuthUser } from '@/lib/types';
 
 interface AuthContextType {
-  user: User | null;
+  user: AuthUser | null;
   isLoading: boolean;
-  login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
-  logout: () => void;
+  login: (login: string, password: string) => Promise<{ success: boolean; error?: string }>;
+  logout: () => Promise<void>;
+  /** Re-reads the profile (after editing it). */
+  reload: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+const toAuthUser = (p: AuthUser): AuthUser => ({
+  id: p.id,
+  code: p.code,
+  master_type: p.master_type,
+  name: p.name,
+  email: p.email,
+  username: p.username,
+  roles: p.master_type === 'CLIENT' && !p.roles?.includes('CLIENT') ? [...(p.roles ?? []), 'CLIENT'] : p.roles ?? [],
+});
+
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const qc = useQueryClient();
 
-  useEffect(() => {
-    // Initialize demo data on first load
-    initializeDemoData();
-    
-    // Check for existing session via token verification
-    const verifyAndLoadSession = () => {
-      try {
-        const token = localStorage.getItem('cpr_jwt_token');
-        if (token) {
-          // This will throw if invalid or expired
-          const payload = verifyToken(token);
-          const authenticatedUser = getAuthenticatedUser();
-          if (authenticatedUser) {
-            setUser(authenticatedUser);
-          } else {
-            // User might have been deleted or deactivated
-            logoutStorage();
-          }
-        }
-      } catch (err) {
-        console.error('Session verification failed:', err);
-        logoutStorage();
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    verifyAndLoadSession();
+  const reload = useCallback(async () => {
+    const profile = await api.get<AuthUser>('/auth/profile');
+    setUser(toAuthUser(profile));
   }, []);
 
-  const login = async (email: string, password: string): Promise<{ success: boolean; error?: string }> => {
+  useEffect(() => {
+    setSessionExpiredHandler(() => {
+      setUser(null);
+      qc.clear();
+    });
+    if (!tokens.access) {
+      setIsLoading(false);
+      return;
+    }
+    reload()
+      .catch(() => tokens.clear())
+      .finally(() => setIsLoading(false));
+  }, [reload, qc]);
+
+  const login = async (loginName: string, password: string) => {
     try {
-      const users = getUsers();
-      const matchedUser = users.find(u => u.email.toLowerCase() === email.toLowerCase());
-      
-      if (!matchedUser) {
-        return { success: false, error: 'User account not found.' };
-      }
-      
-      const hashed = await hashPassword(password);
-      if (matchedUser.password !== hashed) {
-        return { success: false, error: 'Incorrect email or password.' };
-      }
-      
-      if (matchedUser.status === 'Inactive') {
-        return { success: false, error: 'This account has been deactivated. Please contact your administrator.' };
-      }
-      
-      // Sign JWT token
-      const token = signToken({
-        userId: matchedUser.id,
-        email: matchedUser.email,
-        role: matchedUser.role,
-        clientId: matchedUser.clientId,
+      const data = await api.post<{ access_token: string; refresh_token: string; user: AuthUser }>('/auth/login', {
+        login: loginName,
+        password,
       });
-      
-      localStorage.setItem('cpr_jwt_token', token);
-      setUser(matchedUser);
+      tokens.set(data.access_token, data.refresh_token);
+      qc.clear();
+      setUser(toAuthUser(data.user));
       return { success: true };
-    } catch (err: any) {
-      return { success: false, error: err.message || 'An error occurred during login.' };
+    } catch (err) {
+      return { success: false, error: err instanceof ApiError ? err.message : 'Login failed' };
     }
   };
 
-  const logout = () => {
-    logoutStorage();
+  const logout = async () => {
+    const refresh = tokens.refresh;
+    try {
+      if (refresh) await api.post('/auth/logout', { refresh_token: refresh });
+    } catch {
+      /* signing out locally is enough */
+    }
+    tokens.clear();
+    qc.clear();
     setUser(null);
   };
 
-  return (
-    <AuthContext.Provider value={{ user, isLoading, login, logout }}>
-      {children}
-    </AuthContext.Provider>
-  );
+  return <AuthContext.Provider value={{ user, isLoading, login, logout, reload }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {
   const context = useContext(AuthContext);
-  if (context === undefined) {
-    throw new Error('useAuth must be used within an AuthProvider');
-  }
+  if (context === undefined) throw new Error('useAuth must be used within an AuthProvider');
   return context;
 }
-

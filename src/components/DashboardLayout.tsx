@@ -1,153 +1,183 @@
-import { useState } from 'react';
-import { useAuth } from '@/contexts/AuthContext';
+import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import {
-  Building2,
-  LayoutDashboard,
-  FolderKanban,
-  Users,
-  Package,
-  UserCheck,
-  FileText,
-  Settings,
-  LogOut,
-  Menu,
-  X,
-  Bell,
-  ChevronDown,
-  Wrench,
-} from 'lucide-react';
+import { Building2, Settings, LogOut, Menu, X, ChevronDown, ChevronRight, Search, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
+import { navFor } from '@/lib/nav';
+import { roleLabel } from '@/lib/access';
+import { CommandPalette } from '@/components/CommandPalette';
 
-const allNavItems = [
-  { path: '/', label: 'Dashboard', icon: LayoutDashboard, roles: ['Admin', 'Site Engineer', 'Client'] },
-  { path: '/projects', label: 'Projects', icon: FolderKanban, roles: ['Admin', 'Site Engineer', 'Client'] },
-  { path: '/clients', label: 'Clients', icon: UserCheck, roles: ['Admin'] },
-  { path: '/engineers', label: 'Engineers', icon: Wrench, roles: ['Admin'] },
-  { path: '/workers', label: 'Workers', icon: Users, roles: ['Admin', 'Site Engineer'] },
-  { path: '/materials', label: 'Materials', icon: Package, roles: ['Admin', 'Site Engineer'] },
-  { path: '/reports', label: 'Reports', icon: FileText, roles: ['Admin', 'Site Engineer', 'Client'] },
-];
+const COLLAPSED_KEY = 'nav.collapsedGroups';
+const RAIL_KEY = 'nav.rail';
 
-interface DashboardLayoutProps {
-  children: React.ReactNode;
+function useStoredState<T>(key: string, initial: T) {
+  const [value, setValue] = useState<T>(() => {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? (JSON.parse(raw) as T) : initial;
+    } catch {
+      return initial;
+    }
+  });
+  useEffect(() => localStorage.setItem(key, JSON.stringify(value)), [key, value]);
+  return [value, setValue] as const;
 }
 
-export default function DashboardLayout({ children }: DashboardLayoutProps) {
+export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { user, logout } = useAuth();
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [collapsed, setCollapsed] = useStoredState<string[]>(COLLAPSED_KEY, []);
+  const [rail, setRail] = useStoredState<boolean>(RAIL_KEY, false);
 
-  const userRole = user?.role || 'Client';
-  const navItems = allNavItems.filter(item => item.roles.includes(userRole));
+  const groups = navFor(user);
+  const isActive = (path: string) => (path === '/' ? location.pathname === '/' : location.pathname.startsWith(path));
+  const activeItem = groups
+    .flatMap((g) => g.items.map((i) => ({ ...i, group: g.title })))
+    .filter((i) => isActive(i.path))
+    .sort((a, b) => b.path.length - a.path.length)[0];
+  const current = activeItem?.label ?? (location.pathname.startsWith('/settings') ? 'Settings' : 'Dashboard');
+  const isDetail = activeItem && location.pathname !== activeItem.path;
 
-  const currentPage = navItems.find(item => {
-    if (item.path === '/') return location.pathname === '/';
-    return location.pathname.startsWith(item.path);
-  })?.label || 'Dashboard';
+  const toggleGroup = (title: string) => setCollapsed((c) => (c.includes(title) ? c.filter((t) => t !== title) : [...c, title]));
+  const mac = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform);
 
   return (
     <div className="h-screen w-screen overflow-hidden bg-background flex">
-      {/* Mobile Overlay */}
-      {sidebarOpen && (
-        <div
-          className="fixed inset-0 bg-black/50 z-40 lg:hidden backdrop-blur-sm"
-          onClick={() => setSidebarOpen(false)}
-        />
-      )}
+      {sidebarOpen && <div className="fixed inset-0 bg-black/50 z-40 lg:hidden backdrop-blur-sm" onClick={() => setSidebarOpen(false)} />}
 
-      {/* Sidebar */}
       <aside
-        className={`sidebar fixed lg:static inset-y-0 left-0 z-50 w-64 h-full flex flex-col shrink-0 border-r border-sidebar-border transition-transform duration-300 lg:translate-x-0 ${
+        className={`sidebar fixed lg:static inset-y-0 left-0 z-50 h-full flex flex-col shrink-0 border-r border-sidebar-border transition-all duration-300 lg:translate-x-0 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
+        } ${rail ? 'w-64 lg:w-[72px]' : 'w-64'}`}
       >
-        {/* Logo */}
-        <div className="flex items-center justify-between px-6 py-5 border-b border-sidebar-border shrink-0">
-          <Link to="/" className="flex items-center gap-3 group">
-            <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center shadow-md group-hover:scale-105 transition-transform">
+        <div className={`flex items-center justify-between py-5 border-b border-sidebar-border shrink-0 ${rail ? 'px-6 lg:px-4' : 'px-6'}`}>
+          <Link to="/" className="flex items-center gap-3 group min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center shadow-md group-hover:scale-105 transition-transform shrink-0">
               <Building2 className="w-5 h-5 text-white" />
             </div>
-            <div>
+            <div className={rail ? 'lg:hidden' : ''}>
               <h1 className="font-bold text-white text-sm group-hover:text-primary transition-colors">CPR Construction</h1>
               <p className="text-xs text-sidebar-foreground/60">Enterprise ERP</p>
             </div>
           </Link>
-          <button
-            onClick={() => setSidebarOpen(false)}
-            className="lg:hidden text-sidebar-foreground/60 hover:text-white p-1"
-          >
+          <button onClick={() => setSidebarOpen(false)} className="lg:hidden text-sidebar-foreground/60 hover:text-white p-1">
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Navigation */}
-        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = item.path === '/' 
-              ? location.pathname === '/' 
-              : location.pathname.startsWith(item.path);
-
+        <nav className="flex-1 px-3 py-4 space-y-3 overflow-y-auto">
+          {groups.map((group, gi) => {
+            const hasActive = group.items.some((i) => isActive(i.path));
+            const closed = !!group.title && collapsed.includes(group.title) && !hasActive && !rail;
             return (
-              <Link
-                key={item.path}
-                to={item.path}
-                onClick={() => setSidebarOpen(false)}
-                className={`sidebar-nav-item ${isActive ? 'active' : ''}`}
-              >
-                <Icon className="w-5 h-5" />
-                <span>{item.label}</span>
-              </Link>
+              <div key={gi} className="space-y-0.5">
+                {group.title && (
+                  <button
+                    type="button"
+                    onClick={() => toggleGroup(group.title!)}
+                    className={`w-full flex items-center justify-between px-4 pb-1 pt-1 text-[10px] font-bold uppercase tracking-wider text-sidebar-foreground/45 hover:text-sidebar-foreground/80 transition-colors ${
+                      rail ? 'lg:hidden' : ''
+                    }`}
+                  >
+                    {group.title}
+                    {closed ? <ChevronRight className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                  </button>
+                )}
+                {rail && gi > 0 && <div className="hidden lg:block mx-3 my-2 border-t border-sidebar-border" />}
+                {!closed &&
+                  group.items.map((item) => {
+                    const Icon = item.icon;
+                    const active =
+                      isActive(item.path) && !group.items.some((o) => o.path !== item.path && o.path.length > item.path.length && isActive(o.path));
+                    return (
+                      <Link
+                        key={item.path}
+                        to={item.path}
+                        title={rail ? item.label : undefined}
+                        onClick={() => setSidebarOpen(false)}
+                        className={`sidebar-nav-item !py-2.5 text-sm ${active ? 'active' : ''} ${rail ? 'lg:justify-center lg:!px-0' : ''}`}
+                      >
+                        <Icon className="w-[18px] h-[18px] shrink-0" />
+                        <span className={rail ? 'lg:hidden' : ''}>{item.label}</span>
+                      </Link>
+                    );
+                  })}
+              </div>
             );
           })}
         </nav>
 
-        {/* Settings & Logout */}
         <div className="px-3 py-4 border-t border-sidebar-border space-y-1 shrink-0">
-          <Link to="/settings" className="sidebar-nav-item">
-            <Settings className="w-5 h-5" />
-            <span>Settings</span>
+          <button
+            onClick={() => setRail(!rail)}
+            className={`hidden lg:flex sidebar-nav-item !py-2.5 text-sm w-full text-left ${rail ? 'lg:justify-center lg:!px-0' : ''}`}
+            title={rail ? 'Expand menu' : 'Collapse menu'}
+          >
+            {rail ? <PanelLeftOpen className="w-[18px] h-[18px]" /> : <PanelLeftClose className="w-[18px] h-[18px]" />}
+            <span className={rail ? 'lg:hidden' : ''}>Collapse menu</span>
+          </button>
+          <Link
+            to="/settings"
+            title={rail ? 'Settings' : undefined}
+            onClick={() => setSidebarOpen(false)}
+            className={`sidebar-nav-item !py-2.5 text-sm ${isActive('/settings') ? 'active' : ''} ${rail ? 'lg:justify-center lg:!px-0' : ''}`}
+          >
+            <Settings className="w-[18px] h-[18px]" />
+            <span className={rail ? 'lg:hidden' : ''}>Settings</span>
           </Link>
-          <button onClick={logout} className="sidebar-nav-item w-full text-left">
-            <LogOut className="w-5 h-5 text-destructive" />
-            <span>Logout</span>
+          <button
+            onClick={logout}
+            title={rail ? 'Logout' : undefined}
+            className={`sidebar-nav-item !py-2.5 text-sm w-full text-left ${rail ? 'lg:justify-center lg:!px-0' : ''}`}
+          >
+            <LogOut className="w-[18px] h-[18px] text-destructive" />
+            <span className={rail ? 'lg:hidden' : ''}>Logout</span>
           </button>
         </div>
       </aside>
 
-      {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
-        {/* Header */}
-        <header className="bg-card border-b border-border px-4 lg:px-6 py-4 flex items-center gap-4 shrink-0 shadow-sm z-10">
-          {/* Mobile Menu Button */}
-          <button
-            onClick={() => setSidebarOpen(true)}
-            className="lg:hidden p-2 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground"
-          >
+        <header className="bg-card border-b border-border px-4 lg:px-6 py-3 flex items-center gap-3 shrink-0 shadow-sm z-10">
+          <button onClick={() => setSidebarOpen(true)} className="lg:hidden p-2 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground">
             <Menu className="w-5 h-5" />
           </button>
-
-          {/* Page Title */}
-          <div className="flex-1">
-            <h2 className="text-lg font-bold text-foreground">{currentPage}</h2>
-            <p className="text-xs text-muted-foreground hidden sm:block">
-              {new Date().toLocaleDateString('en-IN', { 
-                weekday: 'long', 
-                year: 'numeric', 
-                month: 'long', 
-                day: 'numeric' 
-              })}
-            </p>
+          <div className="flex-1 min-w-0">
+            <nav className="flex items-center gap-1 text-xs text-muted-foreground" aria-label="Breadcrumb">
+              <Link to="/" className="hover:text-foreground">
+                Home
+              </Link>
+              {activeItem?.group && (
+                <>
+                  <ChevronRight className="w-3 h-3" />
+                  <span>{activeItem.group}</span>
+                </>
+              )}
+              {isDetail && (
+                <>
+                  <ChevronRight className="w-3 h-3" />
+                  <Link to={activeItem.path} className="hover:text-foreground">
+                    {activeItem.label}
+                  </Link>
+                </>
+              )}
+            </nav>
+            <h2 className="text-lg font-bold text-foreground leading-tight truncate">{isDetail ? 'Details' : current}</h2>
           </div>
 
-          {/* Notifications */}
-          <button className="relative p-2 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground">
-            <Bell className="w-5 h-5" />
-            <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-primary rounded-full" />
+          <button
+            onClick={() => setPaletteOpen(true)}
+            className="hidden md:flex items-center gap-2 w-64 px-3 py-2 rounded-xl border border-border bg-background text-sm text-muted-foreground hover:border-primary/50 hover:text-foreground transition-colors"
+          >
+            <Search className="w-4 h-4" />
+            <span className="flex-1 text-left">Search or jump to…</span>
+            <kbd className="text-[10px] font-mono bg-muted border border-border rounded px-1.5 py-0.5">{mac ? '⌘' : 'Ctrl'} K</kbd>
+          </button>
+          <button onClick={() => setPaletteOpen(true)} className="md:hidden p-2 rounded-lg hover:bg-muted text-muted-foreground" aria-label="Search">
+            <Search className="w-5 h-5" />
           </button>
 
-          {/* User Menu */}
           <div className="relative">
             <button
               onClick={() => setUserMenuOpen(!userMenuOpen)}
@@ -156,29 +186,23 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
               <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center font-bold text-primary text-sm border border-primary/20">
                 {user?.name?.charAt(0) || 'U'}
               </div>
-              <div className="hidden sm:block text-left">
-                <p className="text-sm font-semibold text-foreground leading-tight">{user?.name}</p>
-                <p className="text-[11px] text-muted-foreground">{user?.role}</p>
+              <div className="hidden sm:block text-left max-w-[180px]">
+                <p className="text-sm font-semibold text-foreground leading-tight truncate">{user?.name}</p>
+                <p className="text-[11px] text-muted-foreground truncate">{roleLabel(user)}</p>
               </div>
               <ChevronDown className="w-4 h-4 text-muted-foreground hidden sm:block" />
             </button>
 
             {userMenuOpen && (
               <>
-                <div
-                  className="fixed inset-0 z-10"
-                  onClick={() => setUserMenuOpen(false)}
-                />
-                <div className="absolute right-0 top-full mt-2 w-52 bg-card rounded-xl shadow-xl border border-border z-20 py-2">
+                <div className="fixed inset-0 z-10" onClick={() => setUserMenuOpen(false)} />
+                <div className="absolute right-0 top-full mt-2 w-56 bg-card rounded-xl shadow-xl border border-border z-20 py-2">
                   <div className="px-4 py-2 border-b border-border">
                     <p className="text-sm font-bold text-foreground">{user?.name}</p>
-                    <p className="text-xs text-muted-foreground">{user?.email}</p>
+                    <p className="text-xs text-muted-foreground">{user?.email ?? user?.username}</p>
+                    <p className="text-[11px] text-muted-foreground font-mono mt-0.5">{user?.code}</p>
                   </div>
-                  <Link
-                    to="/settings"
-                    onClick={() => setUserMenuOpen(false)}
-                    className="flex items-center gap-2 px-4 py-2 text-sm hover:bg-muted text-foreground"
-                  >
+                  <Link to="/settings" onClick={() => setUserMenuOpen(false)} className="flex items-center gap-2 px-4 py-2 text-sm hover:bg-muted text-foreground">
                     <Settings className="w-4 h-4" />
                     Settings
                   </Link>
@@ -198,11 +222,11 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
           </div>
         </header>
 
-        {/* Page Main Content Body */}
         <main className="flex-1 p-4 lg:p-6 overflow-y-auto bg-background">
-          {children}
+          <div className="max-w-[1600px] mx-auto">{children}</div>
         </main>
       </div>
+      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
     </div>
   );
 }

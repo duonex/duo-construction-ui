@@ -1,439 +1,475 @@
-import { useMemo, useState } from 'react';
-import { Bar, Doughnut } from 'react-chartjs-2';
+import { Link, useNavigate } from 'react-router-dom';
+import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
-  Chart as ChartJS,
-  CategoryScale,
-  LinearScale,
-  BarElement,
-  ArcElement,
-  Title,
-  Tooltip,
-  Legend,
-} from 'chart.js';
-import {
-  FolderKanban,
-  Users,
-  IndianRupee,
-  TrendingUp,
   AlertTriangle,
-  ArrowUpRight,
-  ArrowDownRight,
-  Package,
+  ArrowLeftRight,
+  CalendarClock,
+  ClipboardCheck,
+  ClipboardList,
   FileText,
+  FolderKanban,
+  IndianRupee,
+  ListChecks,
+  Package,
+  Truck,
+  UserCheck,
+  Users,
+  HardHat,
+  CalendarCheck,
+  Wallet,
+  ShoppingCart,
+  ReceiptText,
+  TrendingUp,
+  Zap,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { formatRupee } from '@/lib/utils';
-import { 
-  getProjects, 
-  getWorkers, 
-  getLowStockMaterials, 
-  getClients,
-  getMaterialTransactions,
-  getReports
-} from '@/lib/storage';
+import { useApiQuery } from '@/hooks/use-api';
+import { isAdmin, isClient, roleLabel } from '@/lib/access';
+import { QUICK_ACTIONS } from '@/lib/nav';
+import { monthName } from '@/components/erp/billing';
+import { date, dateTime, humanize, money, qty, relative } from '@/lib/format';
+import type { DashboardSummary } from '@/lib/types';
+import { Card, Empty, ErrorNote, Progress, SkeletonRows, StatCard, StatusBadge } from '@/components/erp/ui';
 
-// Register Chart.js components
-ChartJS.register(
-  CategoryScale,
-  LinearScale,
-  BarElement,
-  ArcElement,
-  Title,
-  Tooltip,
-  Legend
-);
+const TASK_COLORS: Record<string, string> = {
+  ASSIGNED: 'hsl(38 92% 50%)',
+  IN_PROGRESS: 'hsl(217 91% 60%)',
+  SUBMITTED: 'hsl(280 65% 60%)',
+  REOPENED: 'hsl(0 84% 60%)',
+  COMPLETED: 'hsl(142 76% 36%)',
+  CANCELLED: 'hsl(215 16% 47%)',
+};
 
 export default function DashboardPage() {
   const { user } = useAuth();
-  const projects = getProjects();
-  const workers = getWorkers();
-  const lowStockMaterials = getLowStockMaterials();
-  const clients = getClients();
-  const transactions = getMaterialTransactions();
-  const reports = getReports();
+  const navigate = useNavigate();
+  const { data: d, isLoading, error } = useApiQuery<DashboardSummary>('/dashboard/summary');
 
-  const userRole = user?.role || 'Client';
+  if (isLoading)
+    return (
+      <div className="space-y-6">
+        <div className="h-8 w-64 rounded-lg bg-muted animate-pulse" />
+        <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="h-28 rounded-xl bg-muted animate-pulse" />
+          ))}
+        </div>
+        <Card>
+          <SkeletonRows rows={5} />
+        </Card>
+      </div>
+    );
+  if (error || !d) return <ErrorNote error={error} />;
 
-  // Filter projects by client for Client Role
-  const clientVisibleProjects = useMemo(() => {
-    if (userRole === 'Client') {
-      const firstName = user?.name ? user.name.split(' ')[0].toLowerCase() : '';
-      const matchedClient = clients.find(c => c.name.toLowerCase().includes('elite') || (firstName && c.name.toLowerCase().includes(firstName)));
-      const clientId = matchedClient?.id || 'client-1';
-      return projects.filter(p => p.clientId === clientId);
-    }
-    return projects;
-  }, [projects, userRole, clients, user]);
-
-  const stats = useMemo(() => {
-    const totalBudget = clientVisibleProjects.reduce((sum, p) => sum + p.budget, 0);
-    const totalSpent = clientVisibleProjects.reduce((sum, p) => sum + p.spent, 0);
-    const activeProjects = clientVisibleProjects.filter(p => p.status === 'Active').length;
-    const activeWorkers = workers.filter(w => w.status === 'Active').length;
-    const budgetUtilization = totalBudget > 0 ? (totalSpent / totalBudget) * 100 : 0;
-
-    // Filter pending material amounts
-    const pendingTxs = transactions.filter(t => t.status === 'Pending' && t.type === 'Credit');
-    const totalPendingLedger = pendingTxs.reduce((sum, t) => sum + (t.amount || 0), 0);
-
-    return {
-      totalProjects: clientVisibleProjects.length,
-      activeProjects,
-      totalWorkers: workers.length,
-      activeWorkers,
-      totalBudget,
-      totalSpent,
-      budgetUtilization,
-      totalPendingLedger
-    };
-  }, [clientVisibleProjects, workers, transactions]);
-
-  const recentReports = useMemo(() => {
-    return reports
-      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-      .slice(0, 4);
-  }, [reports]);
-
-  // Bar chart data - Project Progress
-  const barChartData = {
-    labels: clientVisibleProjects.slice(0, 5).map(p => p.name.length > 15 ? p.name.slice(0, 15) + '...' : p.name),
-    datasets: [
-      {
-        label: 'Progress %',
-        data: clientVisibleProjects.slice(0, 5).map(p => p.progress),
-        backgroundColor: 'hsl(24, 95%, 53%)',
-        borderRadius: 8,
-        barThickness: 24,
-      },
-    ],
-  };
-
-  const barChartOptions = {
-    responsive: true,
-    maintainAspectRatio: false,
-    plugins: {
-      legend: { display: false },
-      title: { display: false },
-    },
-    scales: {
-      y: {
-        beginAtZero: true,
-        max: 100,
-        ticks: {
-          callback: (value: number | string) => `${value}%`,
-          color: 'hsl(215, 16%, 47%)',
-        },
-        grid: { color: 'hsl(214, 32%, 91%)' },
-      },
-      x: {
-        ticks: { color: 'hsl(215, 16%, 47%)' },
-        grid: { display: false },
-      },
-    },
-  };
-
-  // Doughnut chart data - Budget
-  const doughnutChartData = {
-    labels: ['Spent', 'Remaining'],
-    datasets: [
-      {
-        data: [stats.totalSpent, Math.max(0, stats.totalBudget - stats.totalSpent)],
-        backgroundColor: ['hsl(24, 95%, 53%)', 'hsl(215, 20%, 94%)'],
-        borderWidth: 0,
-        cutout: '70%',
-      },
-    ],
-  };
-
-  const doughnutChartOptions = {
-    responsive: true,
-    maintainAspectRatio: false,
-    plugins: {
-      legend: {
-        position: 'bottom' as const,
-        labels: { color: 'hsl(215, 16%, 47%)' },
-      },
-    },
-  };
-
-  const formatCurrency = (value: number) => {
-    return formatRupee(value);
-  };
+  const admin = isAdmin(user);
+  const client = isClient(user);
+  const t = d.tasks;
+  const openTasks = t ? (t.by_status.ASSIGNED ?? 0) + (t.by_status.IN_PROGRESS ?? 0) + (t.by_status.REOPENED ?? 0) : 0;
+  const taskChart = t
+    ? ['ASSIGNED', 'IN_PROGRESS', 'SUBMITTED', 'REOPENED', 'COMPLETED'].map((s) => ({ status: s, label: humanize(s), count: t.by_status[s] ?? 0 }))
+    : [];
+  const approvedQuotes = d.quotations?.find((q) => q.status === 'APPROVED');
+  const pendingQuotes = d.quotations?.find((q) => q.status === 'SENT');
+  const actions = user ? QUICK_ACTIONS.filter((a) => a.can(user)) : [];
+  const acc = d.accounts;
+  const att = d.attendance_today;
+  const pay = d.payroll;
 
   return (
     <div className="space-y-6">
-      {/* Low Stock Warning - HIdden for Client Role */}
-      {userRole !== 'Client' && lowStockMaterials.length > 0 && (
-        <div className="alert-warning flex items-start gap-3">
-          <AlertTriangle className="w-5 h-5 alert-warning-icon flex-shrink-0 mt-0.5" />
-          <div>
-            <p className="font-semibold text-sm">Low Stock Warning</p>
-            <p className="text-xs mt-0.5">
-              {lowStockMaterials.length} material(s) are running low: {' '}
-              <span className="font-bold">{lowStockMaterials.map(m => m.name).join(', ')}</span>
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* Stats Cards Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
-        <StatsCard
-          title={userRole === 'Client' ? "My Projects" : "Total Projects"}
-          value={stats.totalProjects}
-          icon={FolderKanban}
-          iconType="primary"
-        />
-        <StatsCard
-          title="Active Projects"
-          value={stats.activeProjects}
-          icon={TrendingUp}
-          iconType="success"
-        />
-        {userRole !== 'Client' ? (
-          <>
-            <StatsCard
-              title="Total Workers"
-              value={stats.totalWorkers}
-              icon={Users}
-              iconType="info"
-            />
-            <StatsCard
-              title="Active Workers"
-              value={stats.activeWorkers}
-              icon={Users}
-              iconType="success"
-            />
-          </>
-        ) : (
-          <>
-            <StatsCard
-              title="Project Managers"
-              value={1}
-              icon={Users}
-              iconType="info"
-            />
-            <StatsCard
-              title="Site Engineers"
-              value={2}
-              icon={Users}
-              iconType="success"
-            />
-          </>
-        )}
-        {userRole !== 'Site Engineer' && (
-          <>
-            <StatsCard
-              title="Total Budget"
-              value={formatCurrency(stats.totalBudget)}
-              icon={IndianRupee}
-              iconType="primary"
-            />
-            <StatsCard
-              title={userRole === 'Client' ? "Total Spent" : "Budget Spent"}
-              value={formatCurrency(stats.totalSpent)}
-              icon={IndianRupee}
-              iconType={stats.totalSpent > stats.totalBudget ? "destructive" : "warning"}
-            />
-          </>
-        )}
+      <div>
+        <h1 className="text-2xl font-bold text-foreground">Welcome back, {user?.name?.split(' ')[0]}</h1>
+        <p className="text-muted-foreground text-sm">{roleLabel(user)} · here is what needs attention today</p>
       </div>
 
-      {/* Budget Utilization Progress */}
-      {userRole !== 'Site Engineer' && (
-        <div className="stats-card">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="font-medium text-foreground">Project Budget Utilization</h3>
-            <span className="text-sm font-semibold text-primary">
-              {stats.budgetUtilization.toFixed(1)}%
-            </span>
-          </div>
-          <div className="progress-bar">
-            <div
-              className="progress-bar-fill"
-              style={{ width: `${Math.min(stats.budgetUtilization, 100)}%` }}
-            />
-          </div>
-          <div className="flex justify-between mt-2 text-xs text-muted-foreground">
-            <span>Spent: {formatCurrency(stats.totalSpent)}</span>
-            <span>Remaining: {formatCurrency(Math.max(0, stats.totalBudget - stats.totalSpent))}</span>
-          </div>
+      {actions.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {actions.map((a) => {
+            const Icon = a.icon;
+            return (
+              <Link
+                key={a.label}
+                to={a.path}
+                className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3.5 py-2 text-sm font-medium text-foreground hover:border-primary/50 hover:text-primary hover:shadow-sm transition-all"
+              >
+                <Icon className="w-4 h-4 text-primary" />
+                {a.label}
+              </Link>
+            );
+          })}
+          <span className="hidden md:inline-flex items-center gap-1.5 text-xs text-muted-foreground px-2">
+            <Zap className="w-3.5 h-3.5" /> Tip: press <kbd className="font-mono bg-muted border border-border rounded px-1">Ctrl K</kbd> to jump anywhere
+          </span>
         </div>
       )}
 
-      {/* Charts */}
-      {clientVisibleProjects.length > 0 && (
-        <div className={userRole === 'Site Engineer' ? "grid grid-cols-1 gap-6" : "grid grid-cols-1 lg:grid-cols-2 gap-6"}>
-          <div className="chart-container">
-            <h3 className="font-medium text-foreground mb-4">Project Progress Breakdown</h3>
-            <div className="h-64">
-              <Bar data={barChartData} options={barChartOptions} />
-            </div>
-          </div>
-
-          {userRole !== 'Site Engineer' && (
-            <div className="chart-container">
-              <h3 className="font-medium text-foreground mb-4">Budget Utilization Overview</h3>
-              <div className="h-64 flex items-center justify-center">
-                <div className="w-full max-w-[280px]">
-                  <Doughnut data={doughnutChartData} options={doughnutChartOptions} />
-                </div>
-              </div>
-            </div>
+      {acc && !client && (
+        <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
+          <StatCard
+            label="To receive from clients"
+            value={money(acc.receivable.amount)}
+            icon={TrendingUp}
+            tone="success"
+            hint={acc.receivable_overdue.amount ? `${money(acc.receivable_overdue.amount)} overdue (${acc.receivable_overdue.count})` : `${acc.receivable.count} open invoice(s)`}
+            onClick={() => navigate('/invoices')}
+          />
+          {acc.payable && (
+            <StatCard
+              label="To pay suppliers"
+              value={money(acc.payable.amount)}
+              icon={ShoppingCart}
+              tone="warning"
+              hint={acc.payable_overdue?.amount ? `${money(acc.payable_overdue.amount)} overdue (${acc.payable_overdue.count})` : `${acc.payable.count} open bill(s)`}
+              onClick={() => navigate('/purchases')}
+            />
+          )}
+          <StatCard
+            label="Invoiced this month"
+            value={money(acc.invoiced_this_month)}
+            icon={ReceiptText}
+            tone="info"
+            hint={`${money(acc.received_this_month)} received`}
+            onClick={() => navigate('/invoices')}
+          />
+          {acc.purchases_this_month !== undefined && (
+            <StatCard
+              label="Purchases this month"
+              value={money(acc.purchases_this_month)}
+              icon={IndianRupee}
+              tone="primary"
+              hint={`${money(acc.paid_this_month ?? 0)} paid out`}
+              onClick={() => navigate('/purchases')}
+            />
           )}
         </div>
       )}
 
-      {/* Table & Site Updates Feed Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Recent Projects Table */}
-        <div className="lg:col-span-2 stats-card overflow-hidden">
-          <h3 className="font-medium text-foreground mb-4">
-            {userRole === 'Client' ? "My Project Details" : "Recent Projects Overview"}
-          </h3>
-          <div className="overflow-x-auto -mx-6">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th className="pl-6">Project Name</th>
-                  <th>Type</th>
-                  <th>Stage</th>
-                  <th>Status</th>
-                  <th className={userRole === 'Site Engineer' ? "pr-6" : ""}>Progress</th>
-                  {userRole !== 'Site Engineer' && <th className="pr-6">Budget</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {clientVisibleProjects.slice(0, 5).map((project) => (
-                  <tr key={project.id}>
-                    <td className="pl-6 font-semibold text-foreground">{project.name}</td>
-                    <td className="text-muted-foreground">{project.type}</td>
-                    <td>
-                      <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold border ${
-                        project.stage === 'In Progress' ? 'bg-blue-500/10 text-blue-500 border-blue-500/20' :
-                        project.stage === 'Completed' ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20' :
-                        project.stage === 'On Hold' ? 'bg-amber-500/10 text-amber-500 border-amber-500/20' :
-                        'bg-gray-500/10 text-muted-foreground border-gray-500/20'
-                      }`}>
-                        {project.stage || 'Planning'}
-                      </span>
-                    </td>
-                    <td>
-                      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
-                        project.status === 'Active' ? 'badge-active' :
-                        project.status === 'Completed' ? 'badge-completed' :
-                        project.status === 'Delayed' ? 'badge-delayed' : 'badge-pending'
-                      }`}>
-                        {project.status}
-                      </span>
-                    </td>
-                    <td className={userRole === 'Site Engineer' ? "pr-6" : ""}>
-                      <div className="flex items-center gap-2">
-                        <div className="progress-bar w-16">
-                          <div
-                            className="progress-bar-fill"
-                            style={{ width: `${project.progress}%` }}
-                          />
-                        </div>
-                        <span className="text-sm text-muted-foreground font-semibold">
-                          {project.progress}%
-                        </span>
-                      </div>
-                    </td>
-                    {userRole !== 'Site Engineer' && (
-                      <td className="pr-6 text-muted-foreground font-semibold">
-                        {formatCurrency(project.budget)}
-                      </td>
-                    )}
-                  </tr>
-                ))}
-                {clientVisibleProjects.length === 0 && (
-                  <tr>
-                    <td colSpan={userRole === 'Site Engineer' ? 5 : 6} className="text-center py-8 text-muted-foreground">
-                      No projects found
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
+        <StatCard
+          label={client ? 'My projects' : 'Projects'}
+          value={d.projects.total}
+          icon={FolderKanban}
+          hint={`${d.projects.by_status.ACTIVE ?? 0} active · ${d.projects.by_status.PLANNING ?? 0} planning`}
+          onClick={() => navigate('/projects')}
+        />
+        {t && (
+          <StatCard
+            label={admin ? 'Open site tasks' : 'My open tasks'}
+            value={openTasks}
+            icon={ListChecks}
+            tone="info"
+            hint={`${t.due_today} due today`}
+            onClick={() => navigate('/tasks')}
+          />
+        )}
+        {t && <StatCard label="Overdue tasks" value={t.overdue} icon={AlertTriangle} tone="warning" hint="Past ETA" onClick={() => navigate('/tasks')} />}
+        {t && (
+          <StatCard
+            label={admin ? 'Reports to review' : 'Awaiting review'}
+            value={t.awaiting_review}
+            icon={ClipboardCheck}
+            tone="success"
+            hint={`${t.by_status.COMPLETED ?? 0} completed`}
+            onClick={() => navigate('/tasks')}
+          />
+        )}
+        {client && (
+          <StatCard
+            label="Quotations to review"
+            value={pendingQuotes?.count ?? 0}
+            icon={FileText}
+            tone="warning"
+            hint={pendingQuotes ? money(pendingQuotes.value) : undefined}
+            onClick={() => navigate('/quotations')}
+          />
+        )}
+        {client && acc && (
+          <StatCard
+            label="Invoice amount due"
+            value={money(acc.receivable.amount)}
+            icon={ReceiptText}
+            tone={acc.receivable_overdue.amount ? 'warning' : 'success'}
+            hint={acc.receivable_overdue.amount ? `${money(acc.receivable_overdue.amount)} overdue` : `${acc.receivable.count} open invoice(s)`}
+            onClick={() => navigate('/invoices')}
+          />
+        )}
+        {client && <StatCard label="Approved value" value={money(approvedQuotes?.value ?? 0)} icon={IndianRupee} tone="success" hint={`${approvedQuotes?.count ?? 0} quotations`} />}
+      </div>
+
+      {(d.requests || d.inventory) && (
+        <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
+          {d.requests && (
+            <StatCard
+              label="Material requests"
+              value={d.requests.material_pending_approval + d.requests.material_awaiting_issue}
+              icon={ClipboardList}
+              hint={`${d.requests.material_pending_approval} to approve · ${d.requests.material_awaiting_issue} to issue`}
+              onClick={() => navigate('/material-requests')}
+            />
+          )}
+          {d.requests && (
+            <StatCard
+              label="Tool requests"
+              value={d.requests.tool_pending_approval + d.requests.tool_awaiting_release}
+              icon={ArrowLeftRight}
+              tone="info"
+              hint={`${d.requests.tool_pending_approval} to approve · ${d.requests.tool_awaiting_release} to release · ${d.requests.tool_requests_on_site} on site`}
+              onClick={() => navigate('/tool-requests')}
+            />
+          )}
+          {d.inventory && (
+            <StatCard label="Low stock materials" value={d.inventory.low_stock_count} icon={Package} tone="warning" hint="At or below minimum level" onClick={() => navigate('/materials')} />
+          )}
+          {d.inventory && (
+            <StatCard
+              label="Rented tools"
+              value={d.inventory.active_rentals}
+              icon={CalendarClock}
+              tone="success"
+              hint={`${d.inventory.overdue_rentals} overdue · unpaid purchases ${money(d.inventory.unpaid_purchases.amount)}`}
+              onClick={() => navigate('/tool-rentals')}
+            />
+          )}
         </div>
+      )}
 
-        {/* Recent Updates & Reports Feed */}
-        <div className="stats-card space-y-4">
-          <div className="border-b border-border pb-3 flex items-center justify-between">
-            <div>
-              <h3 className="font-medium text-foreground">Recent Updates & Site Logs</h3>
-              <p className="text-xs text-muted-foreground mt-0.5">Latest announcements from Admins and Site Engineers</p>
-            </div>
-          </div>
-
-          <div className="space-y-4 max-h-[350px] overflow-y-auto pr-1">
-            {recentReports.map((report) => (
-              <div key={report.id} className="p-3 rounded-xl border border-border bg-muted/10 space-y-2 hover:border-primary/20 transition-colors">
-                <div className="flex items-center justify-between gap-2">
-                  <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold border ${
-                    report.type === 'Progress' ? 'bg-blue-500/10 text-blue-500 border-blue-500/20' :
-                    report.type === 'Safety' ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20' :
-                    'bg-amber-500/10 text-amber-500 border-amber-500/20'
-                  }`}>
-                    {report.type === 'Progress' ? 'Progress Update' : report.type === 'Safety' ? 'Safety Log' : 'Financial Report'}
-                  </span>
-                  <span className="text-[10px] text-muted-foreground font-mono">{report.date}</span>
-                </div>
-                <div>
-                  <h4 className="font-semibold text-sm text-foreground">{report.title}</h4>
-                  <p className="text-[10px] text-muted-foreground font-semibold mt-0.5">
-                    Project: {projects.find(p => p.id === report.projectId)?.name || 'Unknown'}
-                  </p>
-                </div>
-                <p className="text-xs text-foreground leading-relaxed line-clamp-3 whitespace-pre-wrap">{report.content}</p>
-                <div className="text-[10px] text-muted-foreground pt-1.5 border-t border-border/40">
-                  By: <span className="font-medium text-foreground">{report.uploadedBy || 'System'}</span>
-                </div>
-              </div>
-            ))}
-
-            {recentReports.length === 0 && (
-              <div className="text-center py-12 text-muted-foreground space-y-2">
-                <FileText className="w-8 h-8 mx-auto text-muted-foreground/30" />
-                <p className="text-xs font-semibold">No recent updates logged</p>
-                <p className="text-[10px]">Updates will display here once they are published.</p>
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+        {t && (
+          <Card
+            title={admin ? 'Upcoming & pending tasks' : 'My tasks'}
+            className="xl:col-span-2"
+            actions={
+              <Link to="/tasks" className="text-xs text-primary hover:underline">
+                View all
+              </Link>
+            }
+          >
+            {!t.upcoming.length ? (
+              <Empty title="No open tasks" hint={admin ? 'Assign a task to a site from Site Tasks.' : 'Nothing assigned to you right now.'} />
+            ) : (
+              <div className="divide-y divide-border">
+                {t.upcoming.map((task) => (
+                  <Link key={task.id} to={`/tasks?open=${task.id}`} className="flex items-center gap-4 py-3 hover:bg-muted/30 -mx-2 px-2 rounded-lg">
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium text-foreground truncate">{task.title}</p>
+                      <p className="text-xs text-muted-foreground truncate">
+                        {task.project.name}
+                        {admin && ` · ${task.assignee.name}`}
+                      </p>
+                    </div>
+                    <div className={`text-xs text-right shrink-0 ${task.is_overdue ? 'text-destructive font-semibold' : 'text-muted-foreground'}`}>
+                      <p>{dateTime(task.eta)}</p>
+                      <p>{relative(task.eta)}</p>
+                    </div>
+                    <div className="w-28 hidden sm:block">
+                      <Progress value={task.progress} />
+                    </div>
+                    <StatusBadge status={task.status} />
+                  </Link>
+                ))}
               </div>
             )}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
+          </Card>
+        )}
 
-interface StatsCardProps {
-  title: string;
-  value: string | number;
-  icon: React.ElementType;
-  iconType: 'primary' | 'success' | 'warning' | 'info' | 'destructive';
-}
+        {t && (
+          <Card title="Tasks by status">
+            <div className="h-64">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={taskChart} margin={{ left: -20 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
+                  <XAxis dataKey="label" tick={{ fontSize: 10 }} interval={0} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                  <Tooltip cursor={{ fill: 'hsl(var(--muted))' }} />
+                  <Bar dataKey="count" radius={[6, 6, 0, 0]}>
+                    {taskChart.map((e) => (
+                      <Cell key={e.status} fill={TASK_COLORS[e.status]} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </Card>
+        )}
 
-function StatsCard({ title, value, icon: Icon, iconType }: StatsCardProps) {
-  const colorMap = {
-    primary: 'bg-primary/10 text-primary',
-    success: 'bg-emerald-100 text-emerald-600',
-    warning: 'bg-amber-100 text-amber-600',
-    info: 'bg-blue-100 text-blue-600',
-    destructive: 'bg-rose-100 text-rose-600'
-  };
+        <Card
+          title={client ? 'My projects' : 'Recently updated projects'}
+          className={t ? '' : 'xl:col-span-2'}
+          actions={
+            <Link to="/projects" className="text-xs text-primary hover:underline">
+              All projects
+            </Link>
+          }
+        >
+          {!d.recent_projects.length ? (
+            <Empty title="No projects yet" />
+          ) : (
+            <div className="space-y-4">
+              {d.recent_projects.map((p) => (
+                <Link key={p.id} to={`/projects/${p.id}`} className="block hover:bg-muted/30 -mx-2 px-2 py-1 rounded-lg">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-medium text-foreground truncate">{p.name}</p>
+                    <StatusBadge status={p.status} />
+                  </div>
+                  <p className="text-xs text-muted-foreground mb-1.5">
+                    {p.site_name ?? p.code} {p.expected_end_date && `· due ${date(p.expected_end_date)}`}
+                  </p>
+                  <Progress value={p.progress} />
+                </Link>
+              ))}
+            </div>
+          )}
+        </Card>
 
-  return (
-    <div className="stats-card">
-      <div className="flex items-start justify-between">
-        <div className={`stats-card-icon ${colorMap[iconType]}`}>
-          <Icon className="w-5 h-5" />
-        </div>
-      </div>
-      <div className="mt-4">
-        <p className="text-2xl font-bold text-foreground">{value}</p>
-        <p className="text-sm text-muted-foreground mt-1">{title}</p>
+        {d.inventory && (
+          <Card
+            title="Low stock"
+            actions={
+              <Link to="/materials" className="text-xs text-primary hover:underline">
+                Materials
+              </Link>
+            }
+          >
+            {!d.inventory.low_stock.length ? (
+              <Empty title="All materials above minimum" />
+            ) : (
+              <ul className="space-y-3">
+                {d.inventory.low_stock.map((m) => (
+                  <li key={m.id} className="flex items-center justify-between text-sm">
+                    <span className="flex items-center gap-2">
+                      <AlertTriangle className="w-4 h-4 text-amber-500" />
+                      {m.name}
+                    </span>
+                    <span className="text-xs">
+                      <span className="font-semibold text-destructive">{qty(m.current_stock)}</span>
+                      <span className="text-muted-foreground">
+                        {' '}
+                        / min {qty(m.min_stock)} {m.unit}
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        )}
+
+        {(d.quotations || d.extra_works) && !client && (
+          <Card title="Commercial">
+            <div className="space-y-4 text-sm">
+              <div>
+                <p className="text-xs font-semibold text-muted-foreground uppercase mb-2">Quotations</p>
+                {(d.quotations ?? []).map((q) => (
+                  <div key={q.status} className="flex justify-between py-1">
+                    <StatusBadge status={q.status} label={`${humanize(q.status)} (${q.count})`} />
+                    <span className="font-medium">{money(q.value)}</span>
+                  </div>
+                ))}
+                {!d.quotations?.length && <p className="text-muted-foreground">None</p>}
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-muted-foreground uppercase mb-2">Extra works</p>
+                {(d.extra_works ?? []).map((e) => (
+                  <div key={e.status} className="flex justify-between py-1">
+                    <StatusBadge status={e.status} label={`${humanize(e.status)} (${e.count})`} />
+                    <span className="font-medium">{money(e.value)}</span>
+                  </div>
+                ))}
+                {!d.extra_works?.length && <p className="text-muted-foreground">None</p>}
+              </div>
+            </div>
+          </Card>
+        )}
+
+
+        {att && (
+          <Card
+            title="Today’s attendance"
+            actions={
+              <Link to="/attendance" className="text-xs text-primary hover:underline">
+                {att.unmarked ? 'Mark now' : 'Open register'}
+              </Link>
+            }
+          >
+            <div className="flex items-end justify-between mb-2">
+              <p className="text-3xl font-bold">
+                {att.marked}
+                <span className="text-base text-muted-foreground font-medium"> / {att.employees}</span>
+              </p>
+              <CalendarCheck className="w-8 h-8 text-primary/60" />
+            </div>
+            <Progress value={att.employees ? Math.round((att.marked / att.employees) * 100) : 0} />
+            <div className="grid grid-cols-3 gap-2 mt-4 text-center text-xs">
+              <div className="rounded-lg bg-emerald-50 dark:bg-emerald-950/40 py-2">
+                <p className="text-lg font-bold text-emerald-700">{(att.by_status.PRESENT ?? 0) + (att.by_status.HALF_DAY ?? 0)}</p>
+                <p className="text-muted-foreground">On duty</p>
+              </div>
+              <div className="rounded-lg bg-red-50 dark:bg-red-950/40 py-2">
+                <p className="text-lg font-bold text-destructive">{att.by_status.ABSENT ?? 0}</p>
+                <p className="text-muted-foreground">Absent</p>
+              </div>
+              <div className="rounded-lg bg-muted py-2">
+                <p className="text-lg font-bold">{att.unmarked}</p>
+                <p className="text-muted-foreground">Not marked</p>
+              </div>
+            </div>
+          </Card>
+        )}
+
+        {pay && (
+          <Card
+            title={`Payroll · ${monthName(pay.month, pay.year)}`}
+            actions={
+              <Link to="/payroll" className="text-xs text-primary hover:underline">
+                Open payroll
+              </Link>
+            }
+          >
+            {!pay.net_total ? (
+              <Empty icon={Wallet} title="Not generated yet" hint="Generate payslips from attendance at month end." />
+            ) : (
+              <div className="space-y-3 text-sm">
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Net payroll</span>
+                  <b>{money(pay.net_total)}</b>
+                </div>
+                {(['DRAFT', 'APPROVED', 'PAID'] as const).map((s) => (
+                  <div key={s} className="flex justify-between items-center">
+                    <StatusBadge status={s} label={`${humanize(s)} (${pay.by_status[s]?.count ?? 0})`} />
+                    <span>{money(pay.by_status[s]?.net ?? 0)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {pay.advances_outstanding > 0 && (
+              <Link to="/advances" className="mt-4 flex justify-between text-xs rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 px-3 py-2 hover:underline">
+                <span>Salary advances outstanding</span>
+                <b>{money(pay.advances_outstanding)}</b>
+              </Link>
+            )}
+          </Card>
+        )}
+
+        {d.masters && (
+          <Card title="User masters">
+            <div className="grid grid-cols-2 gap-3">
+              {[
+                { k: 'CLIENT', label: 'Clients', icon: UserCheck, to: '/masters/clients' },
+                { k: 'EMPLOYEE', label: 'Employees', icon: Users, to: '/masters/employees' },
+                { k: 'SUBCONTRACTOR', label: 'Sub contractors', icon: HardHat, to: '/masters/subcontractors' },
+                { k: 'SUPPLIER', label: 'Suppliers', icon: Truck, to: '/masters/suppliers' },
+              ].map(({ k, label, icon: Icon, to }) => (
+                <Link key={k} to={to} className="rounded-xl bg-muted/50 hover:bg-muted p-3 flex items-center gap-3">
+                  <Icon className="w-5 h-5 text-primary" />
+                  <div>
+                    <p className="text-lg font-bold leading-tight">{d.masters?.[k as keyof typeof d.masters] ?? 0}</p>
+                    <p className="text-xs text-muted-foreground">{label}</p>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </Card>
+        )}
       </div>
     </div>
   );

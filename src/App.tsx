@@ -1,63 +1,106 @@
-import { Toaster } from "@/components/ui/toaster";
-import { Toaster as Sonner } from "@/components/ui/sonner";
-import { TooltipProvider } from "@/components/ui/tooltip";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
-import { AuthProvider, useAuth } from "@/contexts/AuthContext";
-import DashboardLayout from "@/components/DashboardLayout";
-import LoginPage from "@/pages/LoginPage";
-import DashboardPage from "@/pages/DashboardPage";
-import ProjectsPage from "@/pages/ProjectsPage";
-import WorkersPage from "@/pages/WorkersPage";
-import ClientsPage from "@/pages/ClientsPage";
-import EngineersPage from "@/pages/EngineersPage";
-import MaterialsPage from "@/pages/MaterialsPage";
-import ReportsPage from "@/pages/ReportsPage";
-import SettingsPage from "@/pages/SettingsPage";
-import NotFound from "@/pages/NotFound";
+import { lazy, Suspense } from 'react';
+import { Toaster } from '@/components/ui/toaster';
+import { Toaster as Sonner } from '@/components/ui/sonner';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { AuthProvider, useAuth } from '@/contexts/AuthContext';
+import { ApiError } from '@/lib/api';
+import { canAccess } from '@/lib/nav';
+import DashboardLayout from '@/components/DashboardLayout';
+import LoginPage from '@/pages/LoginPage';
+const DashboardPage = lazy(() => import('@/pages/DashboardPage'));
+const SettingsPage = lazy(() => import('@/pages/SettingsPage'));
+const NotFound = lazy(() => import('@/pages/NotFound'));
+const MastersPage = lazy(() => import('@/pages/masters/MastersPage'));
+const RolesPage = lazy(() => import('@/pages/masters/RolesPage'));
+const ProjectsPage = lazy(() => import('@/pages/projects/ProjectsPage'));
+const ProjectDetailPage = lazy(() => import('@/pages/projects/ProjectDetailPage'));
+const QuotationsPage = lazy(() => import('@/pages/projects/QuotationsPage'));
+const ExtraWorksPage = lazy(() => import('@/pages/projects/ExtraWorksPage'));
+const TasksPage = lazy(() => import('@/pages/tasks/TasksPage'));
+const MaterialsPage = lazy(() => import('@/pages/inventory/MaterialsPage'));
+const MaterialRequestsPage = lazy(() => import('@/pages/inventory/MaterialRequestsPage'));
+const ToolsPage = lazy(() => import('@/pages/inventory/ToolsPage'));
+const ToolRequestsPage = lazy(() => import('@/pages/inventory/ToolRequestsPage'));
+const ToolRentalsPage = lazy(() => import('@/pages/inventory/ToolRentalsPage'));
+const AttendancePage = lazy(() => import('@/pages/hr/AttendancePage'));
+const PayrollPage = lazy(() => import('@/pages/hr/PayrollPage'));
+const AdvancesPage = lazy(() => import('@/pages/hr/AdvancesPage'));
+const PurchasesPage = lazy(() => import('@/pages/accounts/PurchasesPage'));
+const InvoicesPage = lazy(() => import('@/pages/accounts/InvoicesPage'));
+import { DialogHost } from '@/components/erp/dialogs';
 
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 15_000,
+      refetchOnWindowFocus: false,
+      // Don't retry permission / validation errors.
+      retry: (count, err) => !(err instanceof ApiError && err.status >= 400 && err.status < 500) && count < 2,
+    },
+  },
+});
 
-const queryClient = new QueryClient();
+const FullScreenSpinner = () => (
+  <div className="min-h-screen flex items-center justify-center bg-background">
+    <div className="spinner" />
+  </div>
+);
 
-function ProtectedRoute({ children, allowedRoles }: { children: React.ReactNode; allowedRoles?: string[] }) {
+const PageSpinner = () => (
+  <div className="flex items-center justify-center py-24">
+    <div className="spinner" />
+  </div>
+);
+
+function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, isLoading } = useAuth();
-
-  if (isLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <div className="spinner" />
-      </div>
-    );
-  }
-
-  if (!user) {
-    return <Navigate to="/login" replace />;
-  }
-
-  if (allowedRoles && !allowedRoles.includes(user.role)) {
-    return <Navigate to="/" replace />;
-  }
-
-  return <DashboardLayout>{children}</DashboardLayout>;
+  const location = useLocation();
+  if (isLoading) return <FullScreenSpinner />;
+  if (!user) return <Navigate to="/login" replace />;
+  if (!canAccess(user, location.pathname)) return <Navigate to="/" replace />;
+  return (
+    <DashboardLayout>
+      <Suspense fallback={<PageSpinner />}>{children}</Suspense>
+    </DashboardLayout>
+  );
 }
 
 function PublicRoute({ children }: { children: React.ReactNode }) {
   const { user, isLoading } = useAuth();
-
-  if (isLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <div className="spinner" />
-      </div>
-    );
-  }
-
-  if (user) {
-    return <Navigate to="/" replace />;
-  }
-
+  if (isLoading) return <FullScreenSpinner />;
+  if (user) return <Navigate to="/" replace />;
   return <>{children}</>;
 }
+
+const routes: [string, JSX.Element][] = [
+  ['/', <DashboardPage />],
+  // Module 1 — user masters
+  ['/masters/roles', <RolesPage />],
+  ['/masters/:type', <MastersPage />],
+  // Module 2 — project management
+  ['/projects', <ProjectsPage />],
+  ['/projects/:id', <ProjectDetailPage />],
+  ['/quotations', <QuotationsPage />],
+  ['/extra-works', <ExtraWorksPage />],
+  // Module 3 — task management
+  ['/tasks', <TasksPage />],
+  // Module 4 — materials & tools
+  ['/materials', <MaterialsPage />],
+  ['/material-requests', <MaterialRequestsPage />],
+  ['/tools', <ToolsPage />],
+  ['/tool-requests', <ToolRequestsPage />],
+  ['/tool-rentals', <ToolRentalsPage />],
+  // Module 5 — HR & payroll
+  ['/attendance', <AttendancePage />],
+  ['/payroll', <PayrollPage />],
+  ['/advances', <AdvancesPage />],
+  // Module 6 — accounts
+  ['/purchases', <PurchasesPage />],
+  ['/invoices', <InvoicesPage />],
+  ['/settings', <SettingsPage />],
+];
 
 function AppRoutes() {
   return (
@@ -70,71 +113,17 @@ function AppRoutes() {
           </PublicRoute>
         }
       />
+      {routes.map(([path, element]) => (
+        <Route key={path} path={path} element={<ProtectedRoute>{element}</ProtectedRoute>} />
+      ))}
       <Route
-        path="/"
+        path="*"
         element={
-          <ProtectedRoute>
-            <DashboardPage />
-          </ProtectedRoute>
+          <Suspense fallback={<FullScreenSpinner />}>
+            <NotFound />
+          </Suspense>
         }
       />
-      <Route
-        path="/projects"
-        element={
-          <ProtectedRoute>
-            <ProjectsPage />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/workers"
-        element={
-          <ProtectedRoute allowedRoles={['Admin', 'Site Engineer']}>
-            <WorkersPage />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/clients"
-        element={
-          <ProtectedRoute allowedRoles={['Admin']}>
-            <ClientsPage />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/engineers"
-        element={
-          <ProtectedRoute allowedRoles={['Admin']}>
-            <EngineersPage />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/materials"
-        element={
-          <ProtectedRoute allowedRoles={['Admin', 'Site Engineer']}>
-            <MaterialsPage />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/reports"
-        element={
-          <ProtectedRoute>
-            <ReportsPage />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/settings"
-        element={
-          <ProtectedRoute>
-            <SettingsPage />
-          </ProtectedRoute>
-        }
-      />
-      <Route path="*" element={<NotFound />} />
     </Routes>
   );
 }
@@ -143,7 +132,8 @@ const App = () => (
   <QueryClientProvider client={queryClient}>
     <TooltipProvider>
       <Toaster />
-      <Sonner />
+      <Sonner richColors position="top-right" />
+      <DialogHost />
       <BrowserRouter>
         <AuthProvider>
           <AppRoutes />

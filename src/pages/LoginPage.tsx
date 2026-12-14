@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
-import { Building2, Key, Mail, Lock, Eye, EyeOff, AlertCircle, ShieldCheck, Layers, Activity, ChevronRight } from 'lucide-react';
+import { Building2, Key, User, Lock, Eye, EyeOff, AlertCircle, ShieldCheck, Layers, Activity, ChevronRight, Warehouse } from 'lucide-react';
 import { toast } from 'sonner';
 
 const demoCredentials = [
   {
     role: 'Admin',
-    email: 'admin@cprconstruction.com',
+    email: 'admin',
     password: 'admin123',
     description: 'Full system management access',
     colorClass: 'border-orange-500/20 hover:border-orange-500/80 hover:bg-orange-500/5 hover:shadow-orange-500/10',
@@ -16,19 +16,29 @@ const demoCredentials = [
   },
   {
     role: 'Site Engineer',
-    email: 'mike@cprconstruction.com',
+    email: 'engineer',
     password: 'engineer123',
-    description: 'Site updates & assigned projects',
+    description: 'Site tasks, material & tool requests',
     colorClass: 'border-emerald-500/20 hover:border-emerald-500/80 hover:bg-emerald-500/5 hover:shadow-emerald-500/10',
     glowClass: 'bg-emerald-500/10',
     badgeClass: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30',
     icon: Activity,
   },
   {
-    role: 'Client (Elite Realty)',
-    email: 'contact@eliterealty.com',
+    role: 'Store Keeper',
+    email: 'store',
+    password: 'store123',
+    description: 'Stock, issues, tool release & rentals',
+    colorClass: 'border-sky-500/20 hover:border-sky-500/80 hover:bg-sky-500/5 hover:shadow-sky-500/10',
+    glowClass: 'bg-sky-500/10',
+    badgeClass: 'bg-sky-500/20 text-sky-400 border-sky-500/30',
+    icon: Warehouse,
+  },
+  {
+    role: 'Client',
+    email: 'client',
     password: 'client123',
-    description: 'Company projects & progress reports',
+    description: 'Own projects, quotations & extra works',
     colorClass: 'border-purple-500/20 hover:border-purple-500/80 hover:bg-purple-500/5 hover:shadow-purple-500/10',
     glowClass: 'bg-purple-500/10',
     badgeClass: 'bg-purple-500/20 text-purple-400 border-purple-500/30',
@@ -47,15 +57,12 @@ export default function LoginPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email || !password) {
-      setErrorMsg('Please enter both email and password.');
+      setErrorMsg('Please enter your username or email and password.');
       return;
     }
     
     setIsLoading(true);
     setErrorMsg(null);
-    
-    // Simulate brief network delay for premium feel
-    await new Promise(resolve => setTimeout(resolve, 800));
     
     const result = await login(email, password);
     setIsLoading(false);
@@ -125,7 +132,7 @@ export default function LoginPage() {
           <div className="mt-8 relative z-10">
             <h3 className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-3 flex items-center gap-2">
               <span className="w-1.5 h-1.5 rounded-full bg-primary" />
-              Quick-Access Profile Badges
+              Demo logins (seeded with SEED_DEMO=true)
             </h3>
             <div className="space-y-2.5">
               {demoCredentials.map((demo) => {
@@ -178,20 +185,21 @@ export default function LoginPage() {
               {/* Email Input */}
               <div className="space-y-1.5 group">
                 <label className="text-xs font-semibold text-muted-foreground group-focus-within:text-primary transition-colors" htmlFor="email-input">
-                  Email Address
+                  Username or Email
                 </label>
                 <div className="relative flex items-center">
-                  <Mail className="absolute left-3.5 w-4 h-4 text-muted-foreground/50 group-focus-within:text-primary transition-colors" />
+                  <User className="absolute left-3.5 w-4 h-4 text-muted-foreground/50 group-focus-within:text-primary transition-colors" />
                   <input
                     id="email-input"
-                    type="email"
+                    type="text"
+                    autoComplete="username"
                     required
                     value={email}
                     onChange={(e) => {
                       setEmail(e.target.value);
                       setErrorMsg(null);
                     }}
-                    placeholder="name@cprconstruction.com"
+                    placeholder="username or name@company.com"
                     className="w-full pl-11 pr-4 py-3 rounded-xl border border-white/10 bg-[#151a28]/60 text-white text-sm focus:outline-none focus:border-primary/80 focus:ring-1 focus:ring-primary/40 focus:bg-[#151a28]/90 transition-all placeholder:text-muted-foreground/30"
                   />
                 </div>
@@ -206,9 +214,7 @@ export default function LoginPage() {
                   <button
                     type="button"
                     onClick={() => {
-                      toast.info("Please contact your IT administrator to reset your ERP dashboard credentials.", {
-                        description: "Security Policy: Direct resets are disabled for on-site personnel.",
-                      });
+                      toast.info('Please ask your administrator to reset your password.');
                     }}
                     className="text-[10px] font-semibold text-primary hover:underline"
                   >

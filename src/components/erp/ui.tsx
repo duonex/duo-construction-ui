@@ -307,6 +307,17 @@ const badgeByStatus: Record<string, string> = {
   UNPAID: 'badge-delayed',
   PARTIAL: 'badge-pending',
   RECORDED: 'badge-completed',
+  NOT_STARTED: 'badge-inactive',
+  DELAYED: 'badge-delayed',
+  FOR_REVIEW: 'badge-pending',
+  IFC: 'badge-active',
+  SUPERSEDED: 'badge-inactive',
+  REIMBURSED: 'badge-active',
+  OPEN: 'badge-delayed',
+  READY_FOR_CHECK: 'badge-pending',
+  CLOSED: 'badge-completed',
+  CLEARED: 'badge-active',
+  CRITICAL: 'badge-delayed',
 };
 
 export function StatusBadge({ status, label }: { status: string | null | undefined; label?: string }) {

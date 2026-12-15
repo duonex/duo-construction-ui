@@ -608,3 +608,170 @@ export interface AccountsSummary {
   purchases_this_month?: number;
   paid_this_month?: number;
 }
+
+/* ───────────── Project Workspace Modules ───────────── */
+
+export type ProjectModuleKey =
+  | 'overview'
+  | 'boq'
+  | 'milestones'
+  | 'tasks'
+  | 'site-updates'
+  | 'gallery'
+  | 'documents'
+  | 'workers'
+  | 'materials'
+  | 'equipment'
+  | 'qa-qc'
+  | 'safety'
+  | 'expenses';
+
+export type MilestoneStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED' | 'DELAYED';
+
+export interface ProjectMilestone {
+  id: string;
+  project_id: number;
+  phase_code: string;
+  title: string;
+  planned_start: string;
+  planned_end: string;
+  actual_end?: string;
+  weightage: number;
+  progress: number;
+  status: MilestoneStatus;
+  billing_linked: boolean;
+  notes?: string;
+}
+
+export type SiteWeather = 'SUNNY' | 'CLOUDY' | 'RAINY' | 'WINDY';
+
+export interface SiteMediaAttachment {
+  id: string;
+  url: string;
+  caption: string;
+  client_visible: boolean;
+}
+
+export interface SiteUpdate {
+  id: string;
+  project_id: number;
+  date: string;
+  title: string;
+  weather: SiteWeather;
+  workforce_count: number;
+  work_done: string;
+  hindrances?: string;
+  milestone_id?: string;
+  milestone_title?: string;
+  created_by_name: string;
+  created_at: string;
+  photos: SiteMediaAttachment[];
+}
+
+export type GalleryTag = 'PROGRESS' | 'INSPECTION' | 'SNAG' | 'SAFETY' | 'HANDOVER';
+
+export interface GalleryPhoto {
+  id: string;
+  project_id: number;
+  url: string;
+  caption: string;
+  tag: GalleryTag;
+  milestone_title?: string;
+  date: string;
+  client_visible: boolean;
+  uploaded_by: string;
+  source: 'GALLERY' | 'SITE_UPDATE' | 'QA_QC';
+}
+
+export type ProjectDocCategory = 'DRAWING' | 'CONTRACT' | 'BOQ' | 'PERMIT' | 'RFI' | 'SUBMITTAL' | 'HANDOVER';
+export type ProjectDocStatus = 'DRAFT' | 'FOR_REVIEW' | 'IFC' | 'APPROVED' | 'SUPERSEDED';
+
+export interface ProjectDocument {
+  id: string;
+  project_id: number;
+  code: string;
+  title: string;
+  category: ProjectDocCategory;
+  revision: string;
+  status: ProjectDocStatus;
+  discipline?: string;
+  file_url?: string;
+  uploaded_by: string;
+  updated_at: string;
+  notes?: string;
+}
+
+export type ExpenseCategory =
+  | 'PETTY_CASH'
+  | 'TRANSPORT'
+  | 'LABOUR_MISC'
+  | 'SITE_UTILITY'
+  | 'LOCAL_MATERIAL'
+  | 'PERMIT_FEE'
+  | 'OTHER';
+
+export type SiteExpenseStatus = 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'REIMBURSED';
+
+export interface SiteExpense {
+  id: string;
+  project_id: number;
+  date: string;
+  category: ExpenseCategory;
+  title: string;
+  payee: string;
+  amount: number;
+  payment_method: PaymentMethod;
+  receipt_ref?: string;
+  status: SiteExpenseStatus;
+  submitted_by: string;
+  notes?: string;
+}
+
+export type SnagSeverity = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+export type SnagStatus = 'OPEN' | 'IN_PROGRESS' | 'READY_FOR_CHECK' | 'CLOSED';
+
+export interface SnagItem {
+  id: string;
+  project_id: number;
+  code: string;
+  title: string;
+  location: string;
+  category: 'QA_CHECKLIST' | 'NCR' | 'SNAG';
+  severity: SnagSeverity;
+  status: SnagStatus;
+  assigned_to: string;
+  due_date: string;
+  photo_url?: string;
+  notes?: string;
+}
+
+export type SafetyLogType = 'TOOLBOX_TALK' | 'WORK_PERMIT' | 'INCIDENT' | 'PPE_AUDIT';
+
+export interface SafetyLog {
+  id: string;
+  project_id: number;
+  date: string;
+  log_type: SafetyLogType;
+  title: string;
+  attendees_count: number;
+  status: 'OPEN' | 'CLEARED' | 'CLOSED';
+  supervisor_name: string;
+  notes?: string;
+}
+
+export interface SubcontractPackage {
+  id: string;
+  project_id: number;
+  subcontractor_id: number;
+  subcontractor_name: string;
+  trade: string;
+  work_order_no: string;
+  contract_value: number;
+  measured_value: number;
+  billed_value: number;
+  retention_pct: number;
+  status: 'ACTIVE' | 'COMPLETED' | 'ON_HOLD';
+  start_date: string;
+  end_date?: string;
+  notes?: string;
+}

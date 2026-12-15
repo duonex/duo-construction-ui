@@ -72,11 +72,11 @@ export function StatCard({
 
 type BtnVariant = 'primary' | 'outline' | 'danger' | 'success' | 'ghost';
 const btnClass: Record<BtnVariant, string> = {
-  primary: 'bg-primary text-primary-foreground hover:bg-primary/90',
-  outline: 'border border-border text-foreground hover:bg-muted',
-  danger: 'bg-destructive text-destructive-foreground hover:bg-destructive/90',
-  success: 'bg-emerald-600 text-white hover:bg-emerald-700',
-  ghost: 'text-muted-foreground hover:bg-muted hover:text-foreground',
+  primary: 'bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm',
+  outline: 'border border-border bg-card text-foreground hover:bg-secondary hover:text-primary hover:border-primary/30',
+  danger: 'bg-destructive text-destructive-foreground hover:bg-destructive/90 shadow-sm',
+  success: 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm',
+  ghost: 'text-muted-foreground hover:bg-secondary hover:text-primary',
 };
 
 export function Button({
@@ -444,7 +444,7 @@ export function DataTable<T extends { id: number | string }>({
     setSort((s) => (s?.col !== i ? { col: i, dir: 1 } : s.dir === 1 ? { col: i, dir: -1 } : null));
 
   return (
-    <div className="bg-card rounded-xl overflow-hidden border border-border/60" style={{ boxShadow: 'var(--shadow-card)' }}>
+    <div className="bg-card rounded-xl overflow-hidden border border-border/80" style={{ boxShadow: 'var(--shadow-card)' }}>
       {error ? (
         <div className="p-4">
           <ErrorNote error={error} />
@@ -578,7 +578,11 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { valu
           }`}
         >
           {t.label}
-          {t.count !== undefined && <span className="ml-1.5 text-xs bg-muted rounded-full px-1.5 py-0.5">{t.count}</span>}
+          {t.count !== undefined && (
+            <span className={`ml-1.5 text-xs rounded-full px-1.5 py-0.5 ${value === t.value ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground'}`}>
+              {t.count}
+            </span>
+          )}
         </button>
       ))}
     </div>
@@ -624,7 +628,7 @@ export function Segmented<T extends string>({
 /** Coloured note strip for hints and warnings inside pages and forms. */
 export function Callout({ tone = 'info', children, icon: Icon }: { tone?: 'info' | 'warning' | 'danger' | 'success'; children: ReactNode; icon?: React.ComponentType<{ className?: string }> }) {
   const styles = {
-    info: 'bg-sky-50 border-sky-200 text-sky-900 dark:bg-sky-950/40 dark:border-sky-900 dark:text-sky-200',
+    info: 'bg-info/10 border-info/25 text-primary dark:bg-info/15 dark:border-info/30 dark:text-info',
     warning: 'bg-amber-50 border-amber-200 text-amber-900 dark:bg-amber-950/40 dark:border-amber-900 dark:text-amber-200',
     danger: 'bg-red-50 border-red-200 text-red-900 dark:bg-red-950/40 dark:border-red-900 dark:text-red-200',
     success: 'bg-emerald-50 border-emerald-200 text-emerald-900 dark:bg-emerald-950/40 dark:border-emerald-900 dark:text-emerald-200',

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Building2, Settings, LogOut, Menu, X, ChevronDown, ChevronRight, Search, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { Settings, LogOut, Menu, X, ChevronDown, ChevronRight, Search, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { navFor } from '@/lib/nav';
 import { roleLabel } from '@/lib/access';
@@ -45,7 +45,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="h-screen w-screen overflow-hidden bg-background flex">
-      {sidebarOpen && <div className="fixed inset-0 bg-black/50 z-40 lg:hidden backdrop-blur-sm" onClick={() => setSidebarOpen(false)} />}
+      {sidebarOpen && <div className="fixed inset-0 bg-foreground/55 z-40 lg:hidden backdrop-blur-sm" onClick={() => setSidebarOpen(false)} />}
 
       <aside
         className={`sidebar fixed lg:static inset-y-0 left-0 z-50 h-full flex flex-col shrink-0 border-r border-sidebar-border transition-all duration-300 lg:translate-x-0 ${
@@ -54,12 +54,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       >
         <div className={`flex items-center justify-between py-5 border-b border-sidebar-border shrink-0 ${rail ? 'px-6 lg:px-4' : 'px-6'}`}>
           <Link to="/" className="flex items-center gap-3 group min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center shadow-md group-hover:scale-105 transition-transform shrink-0">
-              <Building2 className="w-5 h-5 text-white" />
+            <div className="w-10 h-10 rounded-xl bg-white p-1 flex items-center justify-center shadow-md shadow-black/20 ring-1 ring-sidebar-ring/35 group-hover:scale-105 transition-transform shrink-0 overflow-hidden">
+              <img src="/logo.png" alt="CPR Construction" className="w-full h-full object-contain" />
             </div>
             <div className={rail ? 'lg:hidden' : ''}>
-              <h1 className="font-bold text-white text-sm group-hover:text-primary transition-colors">CPR Construction</h1>
-              <p className="text-xs text-sidebar-foreground/60">Enterprise ERP</p>
+              <h1 className="font-bold text-white text-sm group-hover:text-sidebar-ring transition-colors">CPR Construction</h1>
+              <p className="text-xs text-sidebar-ring/90 font-medium">Enterprise ERP</p>
             </div>
           </Link>
           <button onClick={() => setSidebarOpen(false)} className="lg:hidden text-sidebar-foreground/60 hover:text-white p-1">
@@ -77,7 +77,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   <button
                     type="button"
                     onClick={() => toggleGroup(group.title!)}
-                    className={`w-full flex items-center justify-between px-4 pb-1 pt-1 text-[10px] font-bold uppercase tracking-wider text-sidebar-foreground/45 hover:text-sidebar-foreground/80 transition-colors ${
+                    className={`w-full flex items-center justify-between px-4 pb-1 pt-1 text-[10px] font-bold uppercase tracking-wider text-sidebar-foreground/60 hover:text-white transition-colors ${
                       rail ? 'lg:hidden' : ''
                     }`}
                   >
@@ -132,7 +132,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             title={rail ? 'Logout' : undefined}
             className={`sidebar-nav-item !py-2.5 text-sm w-full text-left ${rail ? 'lg:justify-center lg:!px-0' : ''}`}
           >
-            <LogOut className="w-[18px] h-[18px] text-destructive" />
+            <LogOut className="w-[18px] h-[18px] text-rose-300" />
             <span className={rail ? 'lg:hidden' : ''}>Logout</span>
           </button>
         </div>

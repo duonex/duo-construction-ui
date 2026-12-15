@@ -13,15 +13,15 @@ const STATUS_OPTS: { value: AttendanceStatus; label: string; className: string; 
   { value: 'PRESENT', label: 'P', className: 'bg-emerald-600 text-white', title: 'Present' },
   { value: 'HALF_DAY', label: '½', className: 'bg-amber-500 text-white', title: 'Half day' },
   { value: 'ABSENT', label: 'A', className: 'bg-red-600 text-white', title: 'Absent' },
-  { value: 'LEAVE', label: 'L', className: 'bg-sky-600 text-white', title: 'Paid leave' },
-  { value: 'HOLIDAY', label: 'H', className: 'bg-slate-500 text-white', title: 'Holiday / week off' },
+  { value: 'LEAVE', label: 'L', className: 'bg-info text-info-foreground', title: 'Paid leave' },
+  { value: 'HOLIDAY', label: 'H', className: 'bg-primary text-primary-foreground', title: 'Holiday / week off' },
 ];
 const CELL: Record<AttendanceStatus, string> = {
   PRESENT: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300',
   HALF_DAY: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
   ABSENT: 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300',
-  LEAVE: 'bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-300',
-  HOLIDAY: 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
+  LEAVE: 'bg-info/15 text-info dark:bg-info/25',
+  HOLIDAY: 'bg-primary/10 text-primary dark:bg-primary/30 dark:text-foreground',
 };
 const SHORT: Record<AttendanceStatus, string> = { PRESENT: 'P', HALF_DAY: '½', ABSENT: 'A', LEAVE: 'L', HOLIDAY: 'H' };
 

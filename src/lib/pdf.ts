@@ -12,8 +12,10 @@ export function downloadQuotationPdf(q: Quotation, company = 'CPR Construction')
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const W = doc.internal.pageSize.getWidth();
 
-  doc.setFillColor(249, 115, 22);
-  doc.rect(0, 0, W, 26, 'F');
+  doc.setFillColor(18, 61, 112);
+  doc.rect(0, 0, W, 25, 'F');
+  doc.setFillColor(19, 196, 232);
+  doc.rect(0, 25, W, 1.5, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(18);
@@ -75,7 +77,7 @@ export function downloadQuotationPdf(q: Quotation, company = 'CPR Construction')
       rs(it.amount ?? it.quantity * it.rate),
     ]),
     theme: 'striped',
-    headStyles: { fillColor: [30, 41, 59] },
+    headStyles: { fillColor: [18, 61, 112] },
     styles: { fontSize: 9 },
     columnStyles: { 0: { cellWidth: 8 }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' } },
   });
@@ -136,8 +138,10 @@ export function amountInWords(value: number) {
 
 function header(doc: jsPDF, company: string, label: string) {
   const W = doc.internal.pageSize.getWidth();
-  doc.setFillColor(249, 115, 22);
-  doc.rect(0, 0, W, 26, 'F');
+  doc.setFillColor(18, 61, 112);
+  doc.rect(0, 0, W, 25, 'F');
+  doc.setFillColor(19, 196, 232);
+  doc.rect(0, 25, W, 1.5, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(18);
@@ -195,7 +199,7 @@ export function downloadInvoicePdf(inv: Invoice, company = 'CPR Construction') {
     head: [['#', 'Description', 'Unit', 'Qty', 'Rate', 'Amount']],
     body: (inv.items ?? []).map((it, i) => [String(i + 1), it.description, it.unit ?? '', String(Number(it.quantity)), rs(it.rate), rs(it.amount)]),
     theme: 'striped',
-    headStyles: { fillColor: [30, 41, 59] },
+    headStyles: { fillColor: [18, 61, 112] },
     styles: { fontSize: 9 },
     columnStyles: { 0: { cellWidth: 8 }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' } },
   });
@@ -280,7 +284,7 @@ export function downloadPayslipPdf(p: Payslip, company = 'CPR Construction') {
       ['Overtime hours', String(Number(p.overtime_hours))],
     ],
     theme: 'striped',
-    headStyles: { fillColor: [30, 41, 59] },
+    headStyles: { fillColor: [18, 61, 112] },
     styles: { fontSize: 9 },
     margin: { right: W / 2 + 2 },
     columnStyles: { 1: { halign: 'right' } },
@@ -297,13 +301,13 @@ export function downloadPayslipPdf(p: Payslip, company = 'CPR Construction') {
       ['Advance recovery', `- ${rs(p.advance_recovery)}`],
     ],
     theme: 'striped',
-    headStyles: { fillColor: [30, 41, 59] },
+    headStyles: { fillColor: [18, 61, 112] },
     styles: { fontSize: 9 },
     margin: { left: W / 2 + 2 },
     columnStyles: { 1: { halign: 'right' } },
   });
   y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 10;
-  doc.setFillColor(241, 245, 249);
+  doc.setFillColor(244, 247, 251);
   doc.rect(14, y - 6, W - 28, 16, 'F');
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(12);

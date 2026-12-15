@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
-import { Building2, Key, User, Lock, Eye, EyeOff, AlertCircle, ShieldCheck, Layers, Activity, ChevronRight, Warehouse } from 'lucide-react';
+import { Key, User, Lock, Eye, EyeOff, AlertCircle, ShieldCheck, Layers, Activity, ChevronRight, Warehouse } from 'lucide-react';
 import { toast } from 'sonner';
 
 const demoCredentials = [
@@ -9,9 +9,8 @@ const demoCredentials = [
     email: 'admin',
     password: 'admin123',
     description: 'Full system management access',
-    colorClass: 'border-orange-500/20 hover:border-orange-500/80 hover:bg-orange-500/5 hover:shadow-orange-500/10',
-    glowClass: 'bg-orange-500/10',
-    badgeClass: 'bg-orange-500/20 text-orange-400 border-orange-500/30',
+    colorClass: 'border-sidebar-ring/30 hover:border-sidebar-ring hover:bg-sidebar-primary/25',
+    glowClass: 'bg-sidebar-ring/20 text-sidebar-ring',
     icon: ShieldCheck,
   },
   {
@@ -19,9 +18,8 @@ const demoCredentials = [
     email: 'engineer',
     password: 'engineer123',
     description: 'Site tasks, material & tool requests',
-    colorClass: 'border-emerald-500/20 hover:border-emerald-500/80 hover:bg-emerald-500/5 hover:shadow-emerald-500/10',
-    glowClass: 'bg-emerald-500/10',
-    badgeClass: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30',
+    colorClass: 'border-sidebar-primary/35 hover:border-sidebar-ring/80 hover:bg-sidebar-primary/25',
+    glowClass: 'bg-sidebar-primary/30 text-sidebar-ring',
     icon: Activity,
   },
   {
@@ -29,9 +27,8 @@ const demoCredentials = [
     email: 'store',
     password: 'store123',
     description: 'Stock, issues, tool release & rentals',
-    colorClass: 'border-sky-500/20 hover:border-sky-500/80 hover:bg-sky-500/5 hover:shadow-sky-500/10',
-    glowClass: 'bg-sky-500/10',
-    badgeClass: 'bg-sky-500/20 text-sky-400 border-sky-500/30',
+    colorClass: 'border-white/15 hover:border-sidebar-ring/75 hover:bg-white/10',
+    glowClass: 'bg-white/10 text-sidebar-ring',
     icon: Warehouse,
   },
   {
@@ -39,9 +36,8 @@ const demoCredentials = [
     email: 'client',
     password: 'client123',
     description: 'Own projects, quotations & extra works',
-    colorClass: 'border-purple-500/20 hover:border-purple-500/80 hover:bg-purple-500/5 hover:shadow-purple-500/10',
-    glowClass: 'bg-purple-500/10',
-    badgeClass: 'bg-purple-500/20 text-purple-400 border-purple-500/30',
+    colorClass: 'border-white/15 hover:border-sidebar-primary hover:bg-white/10',
+    glowClass: 'bg-white/10 text-white',
     icon: Layers,
   },
 ] as const;
@@ -60,13 +56,13 @@ export default function LoginPage() {
       setErrorMsg('Please enter your username or email and password.');
       return;
     }
-    
+
     setIsLoading(true);
     setErrorMsg(null);
-    
+
     const result = await login(email, password);
     setIsLoading(false);
-    
+
     if (!result.success) {
       setErrorMsg(result.error || 'Login failed. Please check your credentials.');
       toast.error(result.error || 'Invalid credentials');
@@ -83,55 +79,72 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen relative flex items-center justify-center p-4 lg:p-8 overflow-hidden bg-[#0a0d16]" style={{
-      backgroundImage: `
-        radial-gradient(circle at 10% 20%, rgba(24, 95, 53, 0.12) 0%, transparent 40%),
-        radial-gradient(circle at 90% 80%, rgba(217, 91, 60, 0.08) 0%, transparent 50%),
-        linear-gradient(rgba(255, 255, 255, 0.005) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(255, 255, 255, 0.005) 1px, transparent 1px)
-      `,
-      backgroundSize: '100% 100%, 100% 100%, 24px 24px, 24px 24px'
-    }}>
-      {/* Background Animated Glows */}
-      <div className="absolute top-1/4 left-1/4 w-[350px] h-[350px] rounded-full bg-primary/10 blur-[130px] pointer-events-none animate-pulse" />
-      <div className="absolute bottom-1/3 right-1/4 w-[400px] h-[400px] rounded-full bg-blue-500/5 blur-[150px] pointer-events-none" style={{ animationDelay: '2s' }} />
+    <div
+      className="min-h-screen relative flex items-center justify-center p-4 lg:p-8 overflow-hidden bg-background"
+      style={{
+        backgroundImage: `
+          radial-gradient(circle at 10% 15%, hsl(var(--brand-blue) / 0.1) 0%, transparent 42%),
+          radial-gradient(circle at 90% 85%, hsl(var(--brand-cyan) / 0.1) 0%, transparent 45%),
+          linear-gradient(hsl(var(--primary) / 0.035) 1px, transparent 1px),
+          linear-gradient(90deg, hsl(var(--primary) / 0.035) 1px, transparent 1px)
+        `,
+        backgroundSize: '100% 100%, 100% 100%, 28px 28px, 28px 28px',
+      }}
+    >
+      {/* Background Ambient Glows */}
+      <div className="absolute top-1/4 left-1/5 w-[360px] h-[360px] rounded-full bg-info/10 blur-[130px] pointer-events-none" />
+      <div
+        className="absolute bottom-1/4 right-1/5 w-[380px] h-[380px] rounded-full blur-[140px] pointer-events-none"
+        style={{ backgroundColor: 'hsl(var(--brand-cyan) / 0.1)' }}
+      />
 
-      <div className="flex flex-col lg:flex-row w-full max-w-5xl bg-[#111625]/60 backdrop-blur-xl rounded-3xl border border-white/5 overflow-hidden shadow-[0_25px_60px_-15px_rgba(0,0,0,0.6)] relative z-10">
-        
-        {/* Left Info Panel (Visual Showcase & Credentials) */}
-        <div className="w-full lg:w-1/2 p-8 lg:p-12 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-white/5 relative overflow-hidden text-white bg-gradient-to-b from-white/[0.02] to-transparent">
-          {/* Subtle Blueprint Mesh */}
-          <div className="absolute inset-0 opacity-10 pointer-events-none" style={{
-            backgroundImage: `radial-gradient(circle, rgba(24, 95, 53, 0.2) 1px, transparent 1px)`,
-            backgroundSize: '12px 12px'
-          }} />
+      <div
+        className="flex flex-col lg:flex-row w-full max-w-5xl bg-card rounded-3xl border border-border overflow-hidden relative z-10"
+        style={{ boxShadow: '0 24px 60px -15px hsl(var(--primary) / 0.18)' }}
+      >
+        {/* Left Info Panel (Primary Brand Panel & Demo Credentials) */}
+        <div
+          className="w-full lg:w-1/2 p-8 lg:p-12 flex flex-col justify-between relative overflow-hidden text-white"
+          style={{
+            background: 'linear-gradient(135deg, hsl(var(--sidebar-background)) 0%, hsl(var(--sidebar-deep)) 100%)',
+          }}
+        >
+          {/* Subtle Blueprint Dot Mesh */}
+          <div
+            className="absolute inset-0 opacity-20 pointer-events-none"
+            style={{
+              backgroundImage: `radial-gradient(circle, hsl(var(--sidebar-ring) / 0.35) 1px, transparent 1px)`,
+              backgroundSize: '14px 14px',
+            }}
+          />
+          <div
+            className="absolute -bottom-24 -right-24 w-64 h-64 rounded-full blur-3xl pointer-events-none"
+            style={{ backgroundColor: 'hsl(var(--sidebar-ring) / 0.15)' }}
+          />
 
           <div className="relative z-10">
             {/* Brand Logo & Name */}
             <div className="flex items-center gap-3.5 mb-8">
-              <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-gradient-to-tr from-primary to-orange-400 text-white shadow-lg shadow-primary/20">
-                <Building2 className="w-6 h-6" />
+              <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-white p-1.5 shadow-lg shadow-black/20 ring-1 ring-sidebar-ring/40 overflow-hidden shrink-0">
+                <img src="/logo.png" alt="CPR Construction" className="w-full h-full object-contain" />
               </div>
               <div>
                 <h1 className="text-xl font-bold tracking-tight text-white flex items-center gap-1.5">
                   CPR Construction
                 </h1>
-                <p className="text-[10px] text-primary font-bold tracking-wider uppercase">Enterprise ERP Hub</p>
+                <p className="text-[10px] text-sidebar-ring font-bold tracking-wider uppercase">Enterprise ERP Hub</p>
               </div>
             </div>
 
-            {/* Wireframe Construction Animation & Dashboard Snapshot */}
-           
-
-            <p className="text-xs text-muted-foreground leading-relaxed px-1">
+            <p className="text-xs text-sidebar-foreground/80 leading-relaxed px-1">
               Secure administrative access console for project coordination, resource allocation, real-time telemetry, and field engineering reporting.
             </p>
           </div>
-          
+
           {/* Demo Credentials Section */}
           <div className="mt-8 relative z-10">
-            <h3 className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-3 flex items-center gap-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-primary" />
+            <h3 className="text-[11px] font-bold uppercase tracking-wider text-sidebar-foreground/75 mb-3 flex items-center gap-2">
+              <span className="w-1.5 h-1.5 rounded-full bg-sidebar-ring" />
               Demo logins (seeded with SEED_DEMO=true)
             </h3>
             <div className="space-y-2.5">
@@ -142,22 +155,22 @@ export default function LoginPage() {
                     key={demo.role}
                     type="button"
                     onClick={() => handleAutofill(demo.email, demo.password)}
-                    className={`w-full flex items-center justify-between p-3 rounded-xl border bg-white/[0.01] transition-all duration-300 group ${demo.colorClass}`}
+                    className={`w-full flex items-center justify-between p-3 rounded-xl border bg-white/[0.04] transition-all duration-300 group ${demo.colorClass}`}
                   >
                     <div className="flex items-center gap-3 overflow-hidden">
-                      <div className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${demo.glowClass} text-white group-hover:text-primary`}>
+                      <div className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${demo.glowClass}`}>
                         <IconComponent className="w-4 h-4 text-inherit" />
                       </div>
                       <div className="text-left overflow-hidden">
                         <div className="flex items-center gap-2">
-                          <span className="font-semibold text-xs text-white group-hover:text-primary transition-colors">{demo.role}</span>
-                          <span className="text-[9px] text-muted-foreground/80 truncate font-mono max-w-[150px]">({demo.password})</span>
+                          <span className="font-semibold text-xs text-white group-hover:text-sidebar-ring transition-colors">{demo.role}</span>
+                          <span className="text-[9px] text-sidebar-foreground/70 truncate font-mono max-w-[150px]">({demo.password})</span>
                         </div>
-                        <span className="text-[10px] text-muted-foreground/60 block truncate">{demo.email}</span>
+                        <span className="text-[10px] text-sidebar-foreground/65 block truncate">{demo.email}</span>
                       </div>
                     </div>
-                    
-                    <div className="flex items-center gap-1 text-[10px] text-muted-foreground bg-white/[0.03] border border-white/5 py-1 px-2.5 rounded-lg group-hover:bg-primary group-hover:text-white group-hover:border-primary/20 transition-all font-medium flex-shrink-0">
+
+                    <div className="flex items-center gap-1 text-[10px] text-white/85 bg-white/10 border border-white/15 py-1 px-2.5 rounded-lg group-hover:bg-sidebar-primary group-hover:text-sidebar-primary-foreground group-hover:border-sidebar-ring/50 transition-all font-medium flex-shrink-0">
                       <span>Fill</span>
                       <ChevronRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
                     </div>
@@ -169,9 +182,9 @@ export default function LoginPage() {
         </div>
 
         {/* Right Form Panel (Sign In Form) */}
-        <div className="w-full lg:w-1/2 p-8 lg:p-12 flex flex-col justify-center bg-black/15">
+        <div className="w-full lg:w-1/2 p-8 lg:p-12 flex flex-col justify-center bg-card">
           <div className="max-w-sm w-full mx-auto">
-            <h2 className="text-2xl font-bold tracking-tight text-white">Sign In</h2>
+            <h2 className="text-2xl font-bold tracking-tight text-primary">Sign In</h2>
             <p className="text-xs text-muted-foreground mt-1.5 mb-8">Enter your credentials to enter the workspace.</p>
 
             <form onSubmit={handleSubmit} className="space-y-4">
@@ -188,7 +201,7 @@ export default function LoginPage() {
                   Username or Email
                 </label>
                 <div className="relative flex items-center">
-                  <User className="absolute left-3.5 w-4 h-4 text-muted-foreground/50 group-focus-within:text-primary transition-colors" />
+                  <User className="absolute left-3.5 w-4 h-4 text-muted-foreground/60 group-focus-within:text-primary transition-colors" />
                   <input
                     id="email-input"
                     type="text"
@@ -200,7 +213,7 @@ export default function LoginPage() {
                       setErrorMsg(null);
                     }}
                     placeholder="username or name@company.com"
-                    className="w-full pl-11 pr-4 py-3 rounded-xl border border-white/10 bg-[#151a28]/60 text-white text-sm focus:outline-none focus:border-primary/80 focus:ring-1 focus:ring-primary/40 focus:bg-[#151a28]/90 transition-all placeholder:text-muted-foreground/30"
+                    className="w-full pl-11 pr-4 py-3 rounded-xl border border-border bg-background text-foreground text-sm focus:outline-none focus:border-primary focus:ring-2 focus:ring-info/20 focus:bg-card transition-all placeholder:text-muted-foreground/50"
                   />
                 </div>
               </div>
@@ -216,13 +229,13 @@ export default function LoginPage() {
                     onClick={() => {
                       toast.info('Please ask your administrator to reset your password.');
                     }}
-                    className="text-[10px] font-semibold text-primary hover:underline"
+                    className="text-[10px] font-semibold text-info hover:text-primary hover:underline"
                   >
                     Forgot Password?
                   </button>
                 </div>
                 <div className="relative flex items-center">
-                  <Lock className="absolute left-3.5 w-4 h-4 text-muted-foreground/50 group-focus-within:text-primary transition-colors" />
+                  <Lock className="absolute left-3.5 w-4 h-4 text-muted-foreground/60 group-focus-within:text-primary transition-colors" />
                   <input
                     id="password-input"
                     type={showPassword ? 'text' : 'password'}
@@ -233,12 +246,12 @@ export default function LoginPage() {
                       setErrorMsg(null);
                     }}
                     placeholder="••••••••"
-                    className="w-full pl-11 pr-11 py-3 rounded-xl border border-white/10 bg-[#151a28]/60 text-white text-sm focus:outline-none focus:border-primary/80 focus:ring-1 focus:ring-primary/40 focus:bg-[#151a28]/90 transition-all placeholder:text-muted-foreground/30"
+                    className="w-full pl-11 pr-11 py-3 rounded-xl border border-border bg-background text-foreground text-sm focus:outline-none focus:border-primary focus:ring-2 focus:ring-info/20 focus:bg-card transition-all placeholder:text-muted-foreground/50"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3.5 text-muted-foreground/50 hover:text-white p-1 transition-colors"
+                    className="absolute right-3.5 text-muted-foreground/60 hover:text-primary p-1 transition-colors"
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -251,9 +264,9 @@ export default function LoginPage() {
                   <input
                     type="checkbox"
                     defaultChecked
-                    className="w-4 h-4 rounded border-white/10 bg-[#151a28]/60 text-primary accent-primary cursor-pointer focus:ring-0 focus:ring-offset-0"
+                    className="w-4 h-4 rounded border-border bg-background text-primary accent-primary cursor-pointer focus:ring-0 focus:ring-offset-0"
                   />
-                  <span className="text-[11px] font-medium text-muted-foreground hover:text-white transition-colors">Remember this workstation</span>
+                  <span className="text-[11px] font-medium text-muted-foreground hover:text-foreground transition-colors">Remember this workstation</span>
                 </label>
               </div>
 
@@ -261,11 +274,15 @@ export default function LoginPage() {
               <button
                 type="submit"
                 disabled={isLoading}
-                className="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-primary to-orange-600 text-white font-semibold hover:from-primary hover:to-orange-500 transition-all duration-300 flex items-center justify-center gap-2 shadow-lg shadow-primary/20 hover:shadow-primary/40 disabled:opacity-50 disabled:cursor-not-allowed mt-4 transform active:scale-[0.98]"
+                className="w-full py-3.5 px-4 rounded-xl text-primary-foreground font-semibold transition-all duration-300 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed mt-4 transform active:scale-[0.98] hover:opacity-95"
+                style={{
+                  background: 'linear-gradient(90deg, hsl(var(--primary)) 0%, hsl(var(--info)) 100%)',
+                  boxShadow: '0 10px 25px -5px hsl(var(--primary) / 0.35)',
+                }}
               >
                 {isLoading ? (
                   <>
-                    <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    <div className="w-5 h-5 border-2 border-primary-foreground border-t-transparent rounded-full animate-spin" />
                     <span className="tracking-wide">Authenticating...</span>
                   </>
                 ) : (
@@ -278,7 +295,6 @@ export default function LoginPage() {
             </form>
           </div>
         </div>
-
       </div>
     </div>
   );

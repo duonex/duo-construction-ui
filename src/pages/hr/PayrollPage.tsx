@@ -126,7 +126,7 @@ function PayrollAdmin() {
           {s.payslips > 0 && (
             <div className="mt-4 h-2 rounded-full bg-muted overflow-hidden flex">
               <div className="bg-emerald-500" style={{ width: `${(s.by_status.PAID.count / s.payslips) * 100}%` }} title="Paid" />
-              <div className="bg-sky-500" style={{ width: `${(s.by_status.APPROVED.count / s.payslips) * 100}%` }} title="Approved" />
+              <div className="bg-info" style={{ width: `${(s.by_status.APPROVED.count / s.payslips) * 100}%` }} title="Approved" />
             </div>
           )}
         </Card>

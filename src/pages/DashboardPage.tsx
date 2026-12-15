@@ -32,12 +32,12 @@ import type { DashboardSummary } from '@/lib/types';
 import { Card, Empty, ErrorNote, Progress, SkeletonRows, StatCard, StatusBadge } from '@/components/erp/ui';
 
 const TASK_COLORS: Record<string, string> = {
-  ASSIGNED: 'hsl(38 92% 50%)',
-  IN_PROGRESS: 'hsl(217 91% 60%)',
-  SUBMITTED: 'hsl(280 65% 60%)',
-  REOPENED: 'hsl(0 84% 60%)',
-  COMPLETED: 'hsl(142 76% 36%)',
-  CANCELLED: 'hsl(215 16% 47%)',
+  ASSIGNED: 'hsl(var(--chart-1))',
+  IN_PROGRESS: 'hsl(var(--chart-2))',
+  SUBMITTED: 'hsl(var(--chart-3))',
+  REOPENED: 'hsl(var(--destructive))',
+  COMPLETED: 'hsl(var(--success))',
+  CANCELLED: 'hsl(var(--muted-foreground))',
 };
 
 export default function DashboardPage() {
@@ -280,7 +280,15 @@ export default function DashboardPage() {
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
                   <XAxis dataKey="label" tick={{ fontSize: 10 }} interval={0} />
                   <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-                  <Tooltip cursor={{ fill: 'hsl(var(--muted))' }} />
+                  <Tooltip
+                    cursor={{ fill: 'hsl(var(--muted))' }}
+                    contentStyle={{
+                      backgroundColor: 'hsl(var(--card))',
+                      borderColor: 'hsl(var(--border))',
+                      borderRadius: '0.75rem',
+                      color: 'hsl(var(--foreground))',
+                    }}
+                  />
                   <Bar dataKey="count" radius={[6, 6, 0, 0]}>
                     {taskChart.map((e) => (
                       <Cell key={e.status} fill={TASK_COLORS[e.status]} />

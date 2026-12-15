@@ -1,22 +1,31 @@
 import { useEffect, useState } from 'react';
-import { KeyRound, Save, SlidersHorizontal, UserRound } from 'lucide-react';
+import { Check, KeyRound, Monitor, Moon, Palette, Save, SlidersHorizontal, Sun, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAction, useApiQuery } from '@/hooks/use-api';
 import { api } from '@/lib/api';
 import { roleLabel } from '@/lib/access';
-import { applyTheme } from '@/lib/theme';
+import {
+  applyColorTheme,
+  applyTheme,
+  COLOR_THEMES,
+  getAppearanceMode,
+  getColorTheme,
+  type AppearanceMode,
+  type ColorThemeId,
+} from '@/lib/theme';
 import type { UserMaster, UserSettings } from '@/lib/types';
 import { Button, Card, Checkbox, Input, PageHeader, Select, Spinner, TextArea } from '@/components/erp/ui';
 
 export default function SettingsPage() {
   return (
     <div className="space-y-6 max-w-5xl">
-      <PageHeader title="Settings" subtitle="Your profile, password and preferences" />
+      <PageHeader title="Settings" subtitle="Your profile, password, appearance and preferences" />
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Profile />
         <div className="space-y-6">
           <Password />
+          <Appearance />
           <Preferences />
         </div>
       </div>
@@ -104,12 +113,120 @@ function Password() {
   );
 }
 
+const APPEARANCE_MODES: { value: AppearanceMode; label: string; icon: typeof Monitor }[] = [
+  { value: 'system', label: 'System', icon: Monitor },
+  { value: 'light', label: 'Light', icon: Sun },
+  { value: 'dark', label: 'Dark', icon: Moon },
+];
+
+function Appearance() {
+  const { data } = useApiQuery<UserSettings>('/settings');
+  const act = useAction(['/settings']);
+  const [mode, setMode] = useState<AppearanceMode>(() => getAppearanceMode());
+  const [colorTheme, setColorTheme] = useState<ColorThemeId>(() => getColorTheme());
+
+  useEffect(() => {
+    if (data?.theme === 'system' || data?.theme === 'light' || data?.theme === 'dark') {
+      setMode(data.theme);
+      applyTheme(data.theme);
+    }
+  }, [data?.theme]);
+
+  const selectMode = (next: AppearanceMode) => {
+    setMode(next);
+    applyTheme(next);
+    act.mutate({ method: 'put', path: '/settings', body: { theme: next }, success: 'Appearance mode saved' });
+  };
+
+  const selectColor = (next: ColorThemeId, label: string) => {
+    setColorTheme(next);
+    applyColorTheme(next);
+    toast.success(`${label} colour theme applied`);
+  };
+
+  return (
+    <Card title="Appearance" actions={<Palette className="w-5 h-5 text-muted-foreground" />}>
+      <div className="space-y-5">
+        <div>
+          <p className="text-sm font-medium text-foreground mb-2">Appearance Mode</p>
+          <div className="grid grid-cols-3 gap-2">
+            {APPEARANCE_MODES.map(({ value, label, icon: Icon }) => {
+              const active = mode === value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => selectMode(value)}
+                  className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-sm font-medium transition-all ${
+                    active
+                      ? 'border-primary bg-primary/10 text-primary ring-2 ring-primary/15'
+                      : 'border-border bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between mb-2">
+            <p className="text-sm font-medium text-foreground">Colour Theme</p>
+            <span className="text-[11px] text-muted-foreground">Applied across all pages</span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+            {COLOR_THEMES.map((t) => {
+              const active = colorTheme === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => selectColor(t.id, t.label)}
+                  className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border text-left transition-all ${
+                    active
+                      ? 'border-primary bg-primary/5 ring-2 ring-primary/20'
+                      : 'border-border bg-background hover:border-primary/40 hover:bg-muted/40'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1 mb-1.5">
+                      {t.swatches.map((hex, i) => (
+                        <span
+                          key={i}
+                          className="w-3.5 h-3.5 rounded-full border border-black/10 dark:border-white/15 shrink-0"
+                          style={{ backgroundColor: hex }}
+                        />
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-semibold text-foreground truncate">{t.label}</span>
+                      {t.isDefault && (
+                        <span className="text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded bg-primary/10 text-primary shrink-0">
+                          Default
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  {active && <Check className="w-4 h-4 text-primary shrink-0" />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
 function Preferences() {
   const { data, isLoading } = useApiQuery<UserSettings>('/settings');
   const act = useAction(['/settings']);
   const save = (patch: Partial<UserSettings>) => {
     act.mutate({ method: 'put', path: '/settings', body: patch, success: 'Preferences saved' });
-    if (patch.theme) applyTheme(patch.theme);
   };
 
   return (
@@ -120,16 +237,6 @@ function Preferences() {
         <div className="space-y-4">
           <Checkbox label="Email notifications" checked={data.email_notifications} onChange={(v) => save({ email_notifications: v })} />
           <Checkbox label="SMS notifications" checked={data.sms_notifications} onChange={(v) => save({ sms_notifications: v })} />
-          <Select
-            label="Theme"
-            value={data.theme}
-            onChange={(e) => save({ theme: e.target.value })}
-            options={[
-              { value: 'light', label: 'Light' },
-              { value: 'dark', label: 'Dark' },
-              { value: 'system', label: 'Follow system' },
-            ]}
-          />
           <Select
             label="Language"
             value={data.language}

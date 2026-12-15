@@ -59,6 +59,12 @@ export default {
           DEFAULT: "hsl(var(--info))",
           foreground: "hsl(var(--info-foreground))",
         },
+        brand: {
+          navy: "#123D70",
+          blue: "#087ECA",
+          cyan: "#13C4E8",
+          light: "#F4F7FB",
+        },
         sidebar: {
           DEFAULT: "hsl(var(--sidebar-background))",
           foreground: "hsl(var(--sidebar-foreground))",

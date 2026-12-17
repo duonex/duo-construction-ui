@@ -85,7 +85,7 @@ export const NAV: NavGroup[] = [
         keywords: 'present absent muster roll',
         children: [
           { path: '/attendance/my', label: 'My Attendance', icon: UserCheck, can: notClient, keywords: 'personal check-in punch self' },
-          { path: '/attendance/company', label: 'Company Attendance', icon: Building2, can: notClient, keywords: 'daily register monthly sheet muster roll staff' },
+          { path: '/attendance/company', label: 'Company Attendance', icon: Building2, can: isAdmin, keywords: 'daily register monthly sheet muster roll staff' },
           { path: '/attendance/rules', label: 'Attendance Rules', icon: SlidersHorizontal, can: notClient, keywords: 'shift grace overtime policy rules' },
         ],
       },
@@ -104,7 +104,7 @@ export const NAV: NavGroup[] = [
 
 /** Shortcuts shown in the command palette; `?new=1` opens the page's create form. */
 export const QUICK_ACTIONS: NavItem[] = [
-  { path: '/attendance/company', label: 'Mark today’s attendance', icon: CalendarCheck, can: (u) => hasRole(u, ROLE.ACCOUNTANT, ...SITE_ROLES) },
+  { path: '/attendance/company', label: 'Mark today’s attendance', icon: CalendarCheck, can: isAdmin },
   { path: '/attendance/my', label: 'View my attendance', icon: UserCheck, can: notClient },
   { path: '/purchases?new=1', label: 'New purchase entry', icon: ShoppingCart, can: (u) => hasRole(u, ROLE.ACCOUNTANT, ROLE.STORE_KEEPER) },
   { path: '/invoices?new=1', label: 'New sales invoice', icon: ReceiptText, can: accounts },

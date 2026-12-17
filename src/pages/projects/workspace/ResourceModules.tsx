@@ -115,11 +115,13 @@ export function WorkersModule({ project }: { project: Project }) {
         {sub === 'attendance' && (
           <div className="flex items-center gap-2">
             <Input type="date" value={day} onChange={(e) => setDay(e.target.value)} className="w-auto" />
-            <Link to="/attendance/company">
-              <Button size="sm" variant="outline" icon={ExternalLink}>
-                Mark in Attendance
-              </Button>
-            </Link>
+            {admin && (
+              <Link to="/attendance/company">
+                <Button size="sm" variant="outline" icon={ExternalLink}>
+                  Mark in Attendance
+                </Button>
+              </Link>
+            )}
           </div>
         )}
         {sub === 'subcontractors' && (admin || hasRole(user, ROLE.ACCOUNTANT, ROLE.SITE_ENGINEER)) && (

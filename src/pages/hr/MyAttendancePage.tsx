@@ -1,119 +1,232 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
 import {
-  Calendar as CalendarIcon,
-  CalendarCheck,
+  Ban,
+  CalendarPlus,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Download,
-  Info,
+  FileText,
+  LayoutGrid,
   List,
   LogIn,
   LogOut,
-  SlidersHorizontal,
+  Rows3,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAction, useApiQuery } from '@/hooks/use-api';
 import { useProjectOptions } from '@/hooks/use-lookups';
-import { hasRole, ROLE, SITE_ROLES } from '@/lib/access';
-import { evaluateAttendancePunch, useAttendanceRules, WEEKDAYS } from '@/lib/attendance-rules';
+import { isAdmin } from '@/lib/access';
+import { evaluateAttendancePunch, useAttendanceRules } from '@/lib/attendance-rules';
+import {
+  calculateLeaveDays,
+  LEAVE_TYPE_OPTIONS,
+  leaveTypeLabel,
+  useLeaveRequests,
+  type HalfDaySession,
+  type LeaveRequest,
+  type LeaveType,
+} from '@/lib/leave-requests';
 import { date as fmtDate, toInputDate } from '@/lib/format';
 import type { Attendance, AttendanceStatus } from '@/lib/types';
 import {
   Button,
-  Callout,
-  Card,
   DataTable,
   Empty,
-  FilterBar,
+  IconButton,
   Input,
   Modal,
   PageHeader,
   Select,
   StatusBadge,
-  Tabs,
   TextArea,
 } from '@/components/erp/ui';
-import { MonthPicker } from '@/components/erp/billing';
+import { confirmThen } from '@/components/erp/dialogs';
 
-const CELL: Record<AttendanceStatus, string> = {
-  PRESENT: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300',
-  HALF_DAY: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
-  ABSENT: 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300',
-  LEAVE: 'bg-info/15 text-info dark:bg-info/25',
-  HOLIDAY: 'bg-primary/10 text-primary dark:bg-primary/30 dark:text-foreground',
-};
+type ViewMode = 'month' | 'week' | 'list' | 'leaves';
 
-const SHORT: Record<AttendanceStatus, string> = {
-  PRESENT: 'P',
-  HALF_DAY: '½',
-  ABSENT: 'A',
-  LEAVE: 'L',
-  HOLIDAY: 'H',
-};
+const MON_FIRST_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-const STATUS_LABEL: { value: AttendanceStatus; title: string }[] = [
-  { value: 'PRESENT', title: 'Present' },
-  { value: 'HALF_DAY', title: 'Half day' },
-  { value: 'ABSENT', title: 'Absent' },
-  { value: 'LEAVE', title: 'Paid leave' },
-  { value: 'HOLIDAY', title: 'Holiday / week off' },
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
 ];
+
+const LEGEND_ITEMS: { label: string; dot: string }[] = [
+  { label: 'Present', dot: 'bg-emerald-500' },
+  { label: 'Late', dot: 'bg-amber-500' },
+  { label: 'Half day', dot: 'bg-orange-500' },
+  { label: 'Absent', dot: 'bg-rose-500' },
+  { label: 'On leave', dot: 'bg-blue-500' },
+  { label: 'Holiday', dot: 'bg-violet-500' },
+  { label: 'Weekend', dot: 'bg-slate-300 dark:bg-slate-600' },
+];
+
+const STATUS_DOT: Record<AttendanceStatus, string> = {
+  PRESENT: 'bg-emerald-500',
+  HALF_DAY: 'bg-orange-500',
+  ABSENT: 'bg-rose-500',
+  LEAVE: 'bg-blue-500',
+  HOLIDAY: 'bg-violet-500',
+};
+
+const STATUS_PILL: Record<AttendanceStatus, string> = {
+  PRESENT: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/60',
+  HALF_DAY: 'bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-950/40 dark:text-orange-300 dark:border-orange-800/60',
+  ABSENT: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/60',
+  LEAVE: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800/60',
+  HOLIDAY: 'bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/40 dark:text-violet-300 dark:border-violet-800/60',
+};
+
+const STATUS_LABEL: Record<AttendanceStatus, string> = {
+  PRESENT: 'Present',
+  HALF_DAY: 'Half day',
+  ABSENT: 'Absent',
+  LEAVE: 'On leave',
+  HOLIDAY: 'Holiday',
+};
 
 const nowHHmm = () => {
   const d = new Date();
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
 
+function parseYmd(ymd: string): Date {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
+
+function buildMonthGrid(year: number, month: number) {
+  const firstOfMonth = new Date(year, month - 1, 1);
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const mondayOffset = (firstOfMonth.getDay() + 6) % 7; // Mon=0..Sun=6
+  const totalCells = Math.ceil((mondayOffset + daysInMonth) / 7) * 7;
+  const start = new Date(year, month - 1, 1 - mondayOffset);
+
+  return Array.from({ length: totalCells }, (_, idx) => {
+    const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + idx);
+    return {
+      dateStr: toInputDate(d),
+      dayNum: d.getDate(),
+      inCurrentMonth: d.getMonth() === month - 1 && d.getFullYear() === year,
+      weekday: d.getDay(),
+    };
+  });
+}
+
+function buildWeekDays(focusYmd: string) {
+  const d = parseYmd(focusYmd);
+  const mondayOffset = (d.getDay() + 6) % 7;
+  const monday = new Date(d.getFullYear(), d.getMonth(), d.getDate() - mondayOffset);
+  return Array.from({ length: 7 }, (_, idx) => {
+    const day = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + idx);
+    return {
+      dateStr: toInputDate(day),
+      dayNum: day.getDate(),
+      weekday: day.getDay(),
+      label: MON_FIRST_DAYS[idx],
+    };
+  });
+}
+
 export default function MyAttendancePage() {
   const { user } = useAuth();
+  const admin = isAdmin(user);
   const { policy } = useAttendanceRules();
-  const marker = hasRole(user, ROLE.ACCOUNTANT, ...SITE_ROLES);
+  const { rows: allLeaves, addRequest: addLeaveRequest, updateRequest: updateLeaveRequest } = useLeaveRequests();
   const today = toInputDate(new Date());
 
-  const now = new Date();
-  const [view, setView] = useState<'records' | 'calendar'>('records');
-  const [from, setFrom] = useState(toInputDate(new Date(now.getFullYear(), now.getMonth(), 1)));
-  const [to, setTo] = useState(today);
-  const [status, setStatus] = useState('');
-  const [calMonth, setCalMonth] = useState(now.getMonth() + 1);
-  const [calYear, setCalYear] = useState(now.getFullYear());
+  const [view, setView] = useState<ViewMode>('month');
+  const [focusDate, setFocusDate] = useState(today);
+  const [statusFilter, setStatusFilter] = useState('');
   const [projectId, setProjectId] = useState('');
   const [leaveOpen, setLeaveOpen] = useState(false);
+
+  const focusObj = useMemo(() => parseYmd(focusDate), [focusDate]);
+  const month = focusObj.getMonth() + 1;
+  const year = focusObj.getFullYear();
+
+  const weekDays = useMemo(() => buildWeekDays(focusDate), [focusDate]);
+  const monthGrid = useMemo(() => buildMonthGrid(year, month), [year, month]);
+
+  const queryFrom = view === 'week' ? weekDays[0].dateStr : toInputDate(new Date(year, month - 1, 1));
+  const queryTo = view === 'week' ? weekDays[6].dateStr : toInputDate(new Date(year, month, 0));
 
   const projects = useProjectOptions({ openOnly: true });
   const act = useAction(['/attendance', '/payroll', '/payslips']);
 
-  const todayQ = useApiQuery<Attendance[]>('/attendance', { from: today, to: today });
-
-  const calStart = toInputDate(new Date(calYear, calMonth - 1, 1));
-  const calEnd = toInputDate(new Date(calYear, calMonth, 0));
-  const listQ = useApiQuery<Attendance[]>('/attendance', {
-    from: view === 'calendar' ? calStart : from,
-    to: view === 'calendar' ? calEnd : to,
-    status: view === 'records' ? status || undefined : undefined,
+  const todayQ = useApiQuery<Attendance[]>('/attendance', { from: today, to: today }, { enabled: !admin });
+  const periodQ = useApiQuery<Attendance[]>('/attendance', {
+    from: queryFrom,
+    to: queryTo,
+    status: view === 'list' ? statusFilter || undefined : undefined,
   });
 
-  // Always scope to the logged-in user's own records (admins receive all users from /attendance)
   const ownOnly = (rows: Attendance[] | undefined) =>
     (rows ?? []).filter((r) => !user || r.user_master_id === user.id || r.employee?.id === user.id);
 
   const todayRecord = useMemo(() => ownOnly(todayQ.data)[0] ?? null, [todayQ.data, user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const rows = useMemo(() => ownOnly(listQ.data), [listQ.data, user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rows = useMemo(() => ownOnly(periodQ.data), [periodQ.data, user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const todayEval = todayRecord ? evaluateAttendancePunch(todayRecord.check_in, todayRecord.check_out, policy) : null;
-  const total = (s: AttendanceStatus) => rows.filter((r) => r.status === s).length;
-  const totalOt = rows.reduce((sum, r) => sum + Number(r.overtime_hours || 0), 0);
+  const myLeaves = useMemo(
+    () => (user ? allLeaves.filter((l) => l.user_master_id === user.id) : []),
+    [allLeaves, user],
+  );
+  const pendingLeavesCount = myLeaves.filter((l) => l.status === 'PENDING').length;
+
+  const byDate = useMemo(() => {
+    const map = new Map<string, Attendance>();
+    for (const r of rows) {
+      map.set(r.date.slice(0, 10), r);
+    }
+    return map;
+  }, [rows]);
+
+  const presentCount = rows.filter((r) => r.status === 'PRESENT').length;
   const lateCount = rows.filter(
     (r) => (r.status === 'PRESENT' || r.status === 'HALF_DAY') && r.check_in && evaluateAttendancePunch(r.check_in, r.check_out, policy).isLate,
   ).length;
+  const halfDayCount = rows.filter((r) => r.status === 'HALF_DAY').length;
+  const absentCount = rows.filter((r) => r.status === 'ABSENT').length;
+  const leaveCount = rows.filter((r) => r.status === 'LEAVE').length;
 
-  const canSelfMark = policy.allowSelfCheckIn && !!user;
+  const summaryStats = [
+    { label: 'Present', value: presentCount, dot: 'bg-emerald-500' },
+    { label: 'Late', value: lateCount, dot: 'bg-amber-500' },
+    { label: 'Half day', value: halfDayCount, dot: 'bg-orange-500' },
+    { label: 'Absent', value: absentCount, dot: 'bg-rose-500' },
+    { label: 'On leave', value: leaveCount, dot: 'bg-blue-500' },
+  ];
+
+  const shiftPeriod = (dir: -1 | 1) => {
+    if (view === 'week') {
+      const next = new Date(focusObj.getFullYear(), focusObj.getMonth(), focusObj.getDate() + dir * 7);
+      setFocusDate(toInputDate(next));
+    } else {
+      const next = new Date(year, month - 1 + dir, 1);
+      setFocusDate(toInputDate(next));
+    }
+  };
+
+  const periodTitle =
+    view === 'week'
+      ? `${fmtDate(weekDays[0].dateStr)} – ${fmtDate(weekDays[6].dateStr)}`
+      : `${MONTH_NAMES[month - 1]} ${year}`;
 
   const handleCheckIn = () => {
     if (!user) return;
-    if (policy.requireSiteOnMuster && !projectId) {
-      return;
-    }
+    if (policy.requireSiteOnMuster && !projectId) return;
     const checkIn = nowHHmm();
     const evalPunch = evaluateAttendancePunch(checkIn, null, policy);
     act.mutate({
@@ -181,94 +294,98 @@ export default function MyAttendancePage() {
     const csv = [head, ...lines].map((l) => l.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-    a.download = `my-attendance-${from}-to-${to}.csv`;
+    a.download = `my-attendance-${queryFrom}-to-${queryTo}.csv`;
     a.click();
   };
 
-  const offLabels =
-    WEEKDAYS.filter((w) => policy.weeklyOffDays.includes(w.value))
-      .map((w) => w.short)
-      .join(', ') || 'None';
+  const todayEval = todayRecord ? evaluateAttendancePunch(todayRecord.check_in, todayRecord.check_out, policy) : null;
+
+  const viewTabs: { id: ViewMode; label: string; icon: typeof LayoutGrid; badge?: number }[] = [
+    { id: 'month', label: 'Month', icon: LayoutGrid },
+    { id: 'week', label: 'Week', icon: Rows3 },
+    { id: 'list', label: 'List', icon: List },
+    ...(!admin ? [{ id: 'leaves' as ViewMode, label: 'My leaves', icon: FileText, badge: pendingLeavesCount || undefined }] : []),
+  ];
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="My Attendance"
-        subtitle="Personal check-in, daily muster status, monthly calendar and overtime summary."
-        actions={
-          <div className="flex flex-wrap gap-2">
-            <Link
-              to="/attendance/rules"
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-border bg-card text-xs font-medium text-foreground hover:bg-secondary hover:text-primary transition-colors"
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              Shift: {policy.shiftStart} – {policy.shiftEnd} ({policy.gracePeriodMinutes}m grace)
-            </Link>
-            <Button variant="outline" icon={Download} onClick={exportCsv} disabled={!rows.length}>
-              Export CSV
-            </Button>
-          </div>
+        title="My attendance"
+        subtitle={
+          admin
+            ? "See every day you've worked, been late or taken leave."
+            : "Check in for today's shift, request leave, and see every day you've worked, been late or taken leave."
         }
       />
 
-      {/* Today's Self Check-In / Status Card */}
-      <Card
-        title={`Today · ${fmtDate(today)}`}
-        actions={
-          todayRecord ? (
-            <StatusBadge status={todayRecord.status} />
-          ) : (
-            <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-muted text-muted-foreground">Not marked yet</span>
-          )
-        }
-      >
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 flex-1">
-            <div>
-              <p className="text-xs text-muted-foreground">Shift Window</p>
-              <p className="text-sm font-semibold text-foreground mt-0.5">
-                {policy.shiftStart} – {policy.shiftEnd}
-              </p>
-              <p className="text-[11px] text-muted-foreground">Off: {offLabels}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">Check In</p>
-              <p className="text-sm font-semibold text-foreground mt-0.5">{todayRecord?.check_in ?? '—'}</p>
-              {todayRecord?.check_in && todayEval && (
-                <p className={`text-[11px] font-medium ${todayEval.isLate ? 'text-amber-600' : 'text-emerald-600'}`}>
-                  {todayEval.isLate ? `Late by ${todayEval.rawLateMinutes}m` : 'On time'}
-                </p>
-              )}
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">Check Out</p>
-              <p className="text-sm font-semibold text-foreground mt-0.5">{todayRecord?.check_out ?? '—'}</p>
-              {todayRecord?.project?.name && <p className="text-[11px] text-muted-foreground truncate">{todayRecord.project.name}</p>}
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">Worked / OT</p>
-              <p className="text-sm font-semibold text-foreground mt-0.5">
-                {todayEval?.workedHours ? `${todayEval.workedHours} h` : '—'}
-                {Number(todayRecord?.overtime_hours) > 0 && (
-                  <span className="ml-1.5 text-xs text-primary">+{Number(todayRecord?.overtime_hours)}h OT</span>
-                )}
-              </p>
-              <p className="text-[11px] text-muted-foreground">Full day ≥ {policy.fullDayHours}h</p>
-            </div>
+      {/* Today's shifts card: Employees only (Admin does not need check-in / check-out) */}
+      {!admin && (
+        <div
+          className="bg-card rounded-2xl border border-border/80 p-6"
+          style={{ boxShadow: 'var(--shadow-card)' }}
+        >
+          <div className="flex items-center justify-between gap-2 mb-4">
+            <h3 className="text-sm font-semibold text-foreground">Today&apos;s shifts</h3>
+            {todayRecord && <StatusBadge status={todayRecord.status} />}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            {!todayRecord && canSelfMark && (
-              <Select
-                options={projects.options}
-                placeholder={policy.requireSiteOnMuster ? 'Select site (required)…' : 'Site (optional)'}
-                value={projectId}
-                onChange={(e) => setProjectId(e.target.value)}
-                className="min-w-[180px]"
-              />
-            )}
-            {canSelfMark ? (
-              <>
+          {!policy.allowSelfCheckIn ? (
+            <div className="flex flex-col items-center justify-center text-center py-8">
+              <div className="w-12 h-12 rounded-2xl bg-muted/80 flex items-center justify-center mb-3">
+                <Clock className="w-5 h-5 text-muted-foreground" />
+              </div>
+              <p className="text-sm font-semibold text-foreground">No shifts to check in to</p>
+              <p className="text-xs text-muted-foreground mt-1 max-w-sm">
+                Self check-in is currently disabled by Attendance Rules. Your supervisor or HR marks your daily muster.
+              </p>
+            </div>
+          ) : (
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 rounded-xl border border-border/70 bg-background/60 p-4">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 flex-1">
+                <div>
+                  <p className="text-xs text-muted-foreground">Shift</p>
+                  <p className="text-sm font-semibold text-foreground mt-0.5">
+                    {policy.shiftStart} – {policy.shiftEnd}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">{policy.gracePeriodMinutes}m grace</p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Check In</p>
+                  <p className="text-sm font-semibold text-foreground mt-0.5">{todayRecord?.check_in ?? '—'}</p>
+                  {todayRecord?.check_in && todayEval && (
+                    <p className={`text-[11px] font-medium ${todayEval.isLate ? 'text-amber-600' : 'text-emerald-600'}`}>
+                      {todayEval.isLate ? `Late by ${todayEval.rawLateMinutes}m` : 'On time'}
+                    </p>
+                  )}
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Check Out</p>
+                  <p className="text-sm font-semibold text-foreground mt-0.5">{todayRecord?.check_out ?? '—'}</p>
+                  {todayRecord?.project?.name && (
+                    <p className="text-[11px] text-muted-foreground truncate">{todayRecord.project.name}</p>
+                  )}
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Worked / OT</p>
+                  <p className="text-sm font-semibold text-foreground mt-0.5">
+                    {todayEval?.workedHours ? `${todayEval.workedHours} h` : '—'}
+                    {Number(todayRecord?.overtime_hours) > 0 && (
+                      <span className="ml-1.5 text-xs text-primary">+{Number(todayRecord?.overtime_hours)}h OT</span>
+                    )}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                {!todayRecord?.check_in && (
+                  <Select
+                    options={projects.options}
+                    placeholder={policy.requireSiteOnMuster ? 'Select site (required)…' : 'Site (optional)'}
+                    value={projectId}
+                    onChange={(e) => setProjectId(e.target.value)}
+                    className="min-w-[180px]"
+                  />
+                )}
                 {!todayRecord?.check_in ? (
                   <Button
                     icon={LogIn}
@@ -276,317 +393,539 @@ export default function MyAttendancePage() {
                     disabled={policy.requireSiteOnMuster && !projectId}
                     onClick={handleCheckIn}
                   >
-                    Check In
+                    Check in
                   </Button>
                 ) : !todayRecord.check_out ? (
                   <Button icon={LogOut} variant="success" loading={act.isPending} onClick={handleCheckOut}>
-                    Check Out
+                    Check out
                   </Button>
                 ) : (
                   <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 px-3 py-2 rounded-xl">
                     <Clock className="w-3.5 h-3.5" /> Shift completed
                   </span>
                 )}
-                <Button variant="outline" onClick={() => setLeaveOpen(true)}>
-                  Log Leave / Half Day
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Main Attendance Card: 5-stat strip + toolbar + Month/Week/List/(My leaves) + Legend */}
+      <div
+        className="bg-card rounded-2xl border border-border/80 overflow-hidden"
+        style={{ boxShadow: 'var(--shadow-card)' }}
+      >
+        {/* 5 KPI Summary Strip */}
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 px-6 py-5 border-b border-border">
+          {summaryStats.map((stat) => (
+            <div key={stat.label}>
+              <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                <span className={`w-2 h-2 rounded-full ${stat.dot}`} />
+                <span>{stat.label}</span>
+              </div>
+              <p className="text-2xl font-bold text-foreground mt-1.5">{stat.value}</p>
+            </div>
+          ))}
+        </div>
+
+        {/* Calendar / View Toolbar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4">
+          {view !== 'leaves' ? (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setFocusDate(today)}
+                className="px-3 py-1.5 rounded-lg border border-border bg-background text-xs font-medium text-foreground hover:bg-muted transition-colors"
+              >
+                Today
+              </button>
+              <div className="flex items-center">
+                <button
+                  type="button"
+                  aria-label="Previous period"
+                  onClick={() => shiftPeriod(-1)}
+                  className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Next period"
+                  onClick={() => shiftPeriod(1)}
+                  className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+              <h3 className="text-base font-bold text-foreground ml-1">{periodTitle}</h3>
+            </div>
+          ) : (
+            <div>
+              <h3 className="text-base font-bold text-foreground">My leave requests</h3>
+              <p className="text-xs text-muted-foreground">Track pending, approved and rejected leave applications</p>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="inline-flex items-center rounded-xl border border-border bg-muted/40 p-0.5">
+              {viewTabs.map(({ id, label, icon: Icon, badge }) => {
+                const active = view === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setView(id)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                      active
+                        ? 'bg-card text-foreground shadow-sm border border-border/60'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{label}</span>
+                    {badge !== undefined && (
+                      <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-bold">
+                        {badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {view === 'list' && (
+              <>
+                <Select
+                  options={Object.entries(STATUS_LABEL).map(([value, label]) => ({ value, label }))}
+                  placeholder="Any status"
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="!py-1.5 !text-xs w-auto min-w-[130px]"
+                />
+                <Button size="sm" variant="outline" icon={Download} onClick={exportCsv} disabled={!rows.length}>
+                  CSV
                 </Button>
               </>
-            ) : (
-              <span className="text-xs text-muted-foreground">Self check-in disabled by Attendance Rules</span>
+            )}
+
+            {!admin && (
+              <button
+                type="button"
+                onClick={() => setLeaveOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-card text-xs font-semibold text-foreground hover:bg-secondary hover:text-primary transition-colors"
+              >
+                <CalendarPlus className="w-3.5 h-3.5" />
+                <span>Request leave</span>
+              </button>
             )}
           </div>
         </div>
-        {!marker && canSelfMark && (
-          <p className="text-[11px] text-muted-foreground mt-3 flex items-center gap-1.5">
-            <Info className="w-3.5 h-3.5 shrink-0" />
-            If your role does not allow direct attendance writes on the server, ask your Supervisor or HR to mark your muster.
-          </p>
-        )}
-      </Card>
 
-      {!policy.allowSelfCheckIn && (
-        <Callout icon={Info}>
-          Self check-in is currently turned off in <Link to="/attendance/rules" className="underline font-semibold">Attendance Rules</Link>. Your daily muster is recorded by your site supervisor or HR.
-        </Callout>
-      )}
+        {/* Body */}
+        <div className="px-6 pb-5">
+          {view === 'month' && (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-border overflow-hidden">
+                <div className="grid grid-cols-7 bg-muted/40 border-b border-border">
+                  {MON_FIRST_DAYS.map((d) => (
+                    <div key={d} className="py-2.5 text-center text-xs font-medium text-muted-foreground">
+                      {d}
+                    </div>
+                  ))}
+                </div>
+                <div className="grid grid-cols-7">
+                  {monthGrid.map((cell, idx) => {
+                    const rec = byDate.get(cell.dateStr);
+                    const isToday = cell.dateStr === today;
+                    const isWeekend = policy.weeklyOffDays.includes(cell.weekday);
+                    const ev = rec?.check_in ? evaluateAttendancePunch(rec.check_in, rec.check_out, policy) : null;
+                    const isLate = !!ev?.isLate && (rec?.status === 'PRESENT' || rec?.status === 'HALF_DAY');
+                    const dotColor = isLate ? 'bg-amber-500' : rec ? STATUS_DOT[rec.status] : '';
 
-      {/* Summary Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        {STATUS_LABEL.map((s) => (
-          <div key={s.value} className={`rounded-xl px-4 py-3 ${CELL[s.value]}`}>
-            <p className="text-xs font-semibold">{s.title}</p>
-            <p className="text-xl font-bold">{total(s.value)}</p>
-          </div>
-        ))}
-        <div className="rounded-xl px-4 py-3 bg-muted text-foreground">
-          <p className="text-xs font-semibold text-muted-foreground">OT / Late</p>
-          <p className="text-xl font-bold">
-            {totalOt}h <span className="text-xs font-medium text-amber-600">· {lateCount} late</span>
-          </p>
+                    return (
+                      <div
+                        key={cell.dateStr}
+                        className={`min-h-[84px] p-2.5 border-b border-r border-border/70 flex flex-col justify-between transition-colors ${
+                          idx % 7 === 6 ? 'border-r-0' : ''
+                        } ${
+                          isToday
+                            ? 'ring-2 ring-inset ring-primary/80 bg-primary/[0.02]'
+                            : !cell.inCurrentMonth
+                              ? 'bg-muted/20 text-muted-foreground/60'
+                              : isWeekend && !rec
+                                ? 'bg-muted/15'
+                                : 'bg-card'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span
+                            className={`inline-flex items-center justify-center text-xs font-semibold ${
+                              isToday
+                                ? 'w-6 h-6 rounded-full bg-amber-500 text-white'
+                                : cell.inCurrentMonth
+                                  ? 'text-foreground'
+                                  : 'text-muted-foreground/60'
+                            }`}
+                          >
+                            {cell.dayNum}
+                          </span>
+                          {rec && <span className={`w-2 h-2 rounded-full ${dotColor}`} title={isLate ? 'Late' : STATUS_LABEL[rec.status]} />}
+                        </div>
+
+                        {rec ? (
+                          <div className="space-y-0.5 mt-1">
+                            <span
+                              className={`inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded border ${
+                                isLate
+                                  ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60'
+                                  : STATUS_PILL[rec.status]
+                              }`}
+                            >
+                              {isLate ? `Late (${ev?.rawLateMinutes}m)` : STATUS_LABEL[rec.status]}
+                            </span>
+                            {(rec.check_in || rec.check_out) && (
+                              <p className="text-[10px] text-muted-foreground truncate">
+                                {rec.check_in ?? '—'}–{rec.check_out ?? '—'}
+                              </p>
+                            )}
+                          </div>
+                        ) : isWeekend && cell.inCurrentMonth ? (
+                          <span className="text-[10px] text-muted-foreground/70">Weekend</span>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1 text-xs text-muted-foreground">
+                {LEGEND_ITEMS.map((item) => (
+                  <span key={item.label} className="inline-flex items-center gap-1.5">
+                    <span className={`w-2 h-2 rounded-full ${item.dot}`} />
+                    <span>{item.label}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {view === 'week' && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-7 gap-3">
+                {weekDays.map((day) => {
+                  const rec = byDate.get(day.dateStr);
+                  const isToday = day.dateStr === today;
+                  const isWeekend = policy.weeklyOffDays.includes(day.weekday);
+                  const ev = rec?.check_in ? evaluateAttendancePunch(rec.check_in, rec.check_out, policy) : null;
+                  const isLate = !!ev?.isLate && (rec?.status === 'PRESENT' || rec?.status === 'HALF_DAY');
+
+                  return (
+                    <div
+                      key={day.dateStr}
+                      className={`rounded-xl border p-3.5 min-h-[140px] flex flex-col justify-between ${
+                        isToday
+                          ? 'border-primary ring-1 ring-primary/40 bg-primary/[0.02]'
+                          : isWeekend && !rec
+                            ? 'border-border/60 bg-muted/20'
+                            : 'border-border bg-card'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-medium text-muted-foreground">{day.label}</span>
+                        <span
+                          className={`inline-flex items-center justify-center text-xs font-semibold ${
+                            isToday ? 'w-6 h-6 rounded-full bg-amber-500 text-white' : 'text-foreground'
+                          }`}
+                        >
+                          {day.dayNum}
+                        </span>
+                      </div>
+                      {rec ? (
+                        <div className="space-y-1.5">
+                          <StatusBadge status={rec.status} label={isLate ? 'Late' : STATUS_LABEL[rec.status]} />
+                          {(rec.check_in || rec.check_out) && (
+                            <p className="text-xs text-muted-foreground">
+                              {rec.check_in ?? '—'} – {rec.check_out ?? '—'}
+                            </p>
+                          )}
+                          {ev?.workedHours ? (
+                            <p className="text-[11px] text-muted-foreground">{ev.workedHours}h worked</p>
+                          ) : null}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-muted-foreground">{isWeekend ? 'Weekend' : 'No record'}</p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1 text-xs text-muted-foreground">
+                {LEGEND_ITEMS.map((item) => (
+                  <span key={item.label} className="inline-flex items-center gap-1.5">
+                    <span className={`w-2 h-2 rounded-full ${item.dot}`} />
+                    <span>{item.label}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {view === 'list' && (
+            <DataTable
+              rows={rows}
+              loading={periodQ.isLoading}
+              error={periodQ.error}
+              empty={<Empty title="No attendance records in this month" hint="Use the arrows above to browse other months." />}
+              columns={[
+                { header: 'Date', sort: (r) => r.date, cell: (r) => fmtDate(r.date) },
+                { header: 'Status', sort: (r) => r.status, cell: (r) => <StatusBadge status={r.status} /> },
+                { header: 'Site', cell: (r) => r.project?.name ?? '—' },
+                {
+                  header: 'In / Out',
+                  cell: (r) => (r.check_in || r.check_out ? `${r.check_in ?? '—'} – ${r.check_out ?? '—'}` : '—'),
+                },
+                {
+                  header: 'Worked',
+                  cell: (r) => {
+                    const ev = evaluateAttendancePunch(r.check_in, r.check_out, policy);
+                    return ev.workedHours ? `${ev.workedHours} h` : '—';
+                  },
+                },
+                {
+                  header: 'Punctuality',
+                  cell: (r) => {
+                    if (!r.check_in || (r.status !== 'PRESENT' && r.status !== 'HALF_DAY')) return '—';
+                    const ev = evaluateAttendancePunch(r.check_in, r.check_out, policy);
+                    return ev.isLate ? (
+                      <span className="text-xs font-medium text-amber-600">Late {ev.rawLateMinutes}m</span>
+                    ) : (
+                      <span className="text-xs font-medium text-emerald-600">On time</span>
+                    );
+                  },
+                },
+                { header: 'OT', cell: (r) => (Number(r.overtime_hours) ? `${Number(r.overtime_hours)} h` : '—') },
+                { header: 'Notes', cell: (r) => <span className="text-muted-foreground">{r.notes ?? ''}</span> },
+              ]}
+            />
+          )}
+
+          {view === 'leaves' && !admin && (
+            <DataTable<LeaveRequest>
+              rows={myLeaves}
+              empty={
+                <Empty
+                  icon={CalendarPlus}
+                  title="No leave requests yet"
+                  hint="Click Request leave to apply for full-day, sick, casual or half-day leave."
+                  action={
+                    <Button size="sm" icon={CalendarPlus} onClick={() => setLeaveOpen(true)}>
+                      Request leave
+                    </Button>
+                  }
+                />
+              }
+              columns={[
+                {
+                  header: 'Leave type',
+                  sort: (r) => r.leave_type,
+                  cell: (r) => (
+                    <div>
+                      <p className="font-medium text-foreground">{leaveTypeLabel(r.leave_type)}</p>
+                      {r.session && (
+                        <p className="text-[11px] text-muted-foreground">
+                          {r.session === 'FIRST_HALF' ? 'First half' : 'Second half'}
+                        </p>
+                      )}
+                    </div>
+                  ),
+                },
+                {
+                  header: 'Dates',
+                  sort: (r) => r.from_date,
+                  cell: (r) =>
+                    r.from_date === r.to_date ? fmtDate(r.from_date) : `${fmtDate(r.from_date)} – ${fmtDate(r.to_date)}`,
+                },
+                {
+                  header: 'Days',
+                  cell: (r) => `${r.days} ${r.days === 1 ? 'day' : 'days'}`,
+                },
+                {
+                  header: 'Reason / Details',
+                  cell: (r) => <span className="text-muted-foreground">{r.reason}</span>,
+                },
+                {
+                  header: 'Status',
+                  sort: (r) => r.status,
+                  cell: (r) => (
+                    <div>
+                      <StatusBadge status={r.status} />
+                      {r.reviewer_note && <p className="text-[11px] text-muted-foreground mt-0.5">{r.reviewer_note}</p>}
+                    </div>
+                  ),
+                },
+                {
+                  header: '',
+                  className: 'text-right',
+                  cell: (r) =>
+                    r.status === 'PENDING' ? (
+                      <IconButton
+                        icon={Ban}
+                        danger
+                        title="Cancel leave request"
+                        onClick={() =>
+                          confirmThen('Cancel this pending leave request?', () => {
+                            updateLeaveRequest(r.id, { status: 'CANCELLED' });
+                            toast.success('Leave request cancelled');
+                          })
+                        }
+                      />
+                    ) : null,
+                },
+              ]}
+            />
+          )}
         </div>
       </div>
 
-      {/* View Switcher */}
-      <Tabs<'records' | 'calendar'>
-        tabs={[
-          { value: 'records', label: 'Attendance Records' },
-          { value: 'calendar', label: 'Monthly Calendar' },
-        ]}
-        value={view}
-        onChange={setView}
-      />
-
-      {view === 'records' ? (
-        <div className="space-y-4">
-          <FilterBar>
-            <input type="date" className="px-3.5 py-2 rounded-xl border border-border bg-card text-sm" value={from} onChange={(e) => setFrom(e.target.value)} />
-            <span className="text-muted-foreground text-sm">to</span>
-            <input type="date" className="px-3.5 py-2 rounded-xl border border-border bg-card text-sm" value={to} onChange={(e) => setTo(e.target.value)} />
-            <Select
-              options={STATUS_LABEL.map((s) => ({ value: s.value, label: s.title }))}
-              placeholder="Any status"
-              value={status}
-              onChange={(e) => setStatus(e.target.value)}
-            />
-          </FilterBar>
-
-          <DataTable
-            rows={rows}
-            loading={listQ.isLoading}
-            error={listQ.error}
-            empty={<Empty title="No attendance records in this period" icon={CalendarCheck} />}
-            columns={[
-              { header: 'Date', sort: (r) => r.date, cell: (r) => fmtDate(r.date) },
-              { header: 'Status', sort: (r) => r.status, cell: (r) => <StatusBadge status={r.status} /> },
-              { header: 'Site', cell: (r) => r.project?.name ?? '—' },
-              {
-                header: 'In / Out',
-                cell: (r) => (r.check_in || r.check_out ? `${r.check_in ?? '—'} – ${r.check_out ?? '—'}` : '—'),
-              },
-              {
-                header: 'Worked',
-                cell: (r) => {
-                  const ev = evaluateAttendancePunch(r.check_in, r.check_out, policy);
-                  return ev.workedHours ? `${ev.workedHours} h` : '—';
-                },
-              },
-              {
-                header: 'Punctuality',
-                cell: (r) => {
-                  if (!r.check_in || (r.status !== 'PRESENT' && r.status !== 'HALF_DAY')) return '—';
-                  const ev = evaluateAttendancePunch(r.check_in, r.check_out, policy);
-                  return ev.isLate ? (
-                    <span className="text-xs font-medium text-amber-600">Late {ev.rawLateMinutes}m</span>
-                  ) : (
-                    <span className="text-xs font-medium text-emerald-600">On time</span>
-                  );
-                },
-              },
-              { header: 'OT', cell: (r) => (Number(r.overtime_hours) ? `${Number(r.overtime_hours)} h` : '—') },
-              { header: 'Notes', cell: (r) => <span className="text-muted-foreground">{r.notes ?? ''}</span> },
-            ]}
-          />
-        </div>
-      ) : (
-        <MyMonthlyCalendar
-          month={calMonth}
-          year={calYear}
-          onMonthChange={(m, y) => {
-            setCalMonth(m);
-            setCalYear(y);
-          }}
-          rows={rows}
-          weeklyOffDays={policy.weeklyOffDays}
-          loading={listQ.isLoading}
-        />
-      )}
-
-      {leaveOpen && user && (
-        <LeaveHalfDayModal
+      {!admin && leaveOpen && user && (
+        <RequestLeaveModal
           defaultDate={today}
-          userId={user.id}
-          defaultStatus={todayRecord?.status === 'HALF_DAY' ? 'HALF_DAY' : 'LEAVE'}
-          defaultNotes={todayRecord?.notes ?? ''}
-          projectId={todayRecord?.project_id ?? (projectId ? Number(projectId) : undefined)}
           onClose={() => setLeaveOpen(false)}
-          act={act}
+          onSubmit={(req) => {
+            addLeaveRequest({
+              user_master_id: user.id,
+              employee_name: user.name,
+              employee_code: user.code ?? null,
+              ...req,
+            });
+            toast.success('Leave request submitted for approval');
+            setLeaveOpen(false);
+            setView('leaves');
+          }}
         />
       )}
     </div>
   );
 }
 
-function MyMonthlyCalendar({
-  month,
-  year,
-  onMonthChange,
-  rows,
-  weeklyOffDays,
-  loading,
-}: {
-  month: number;
-  year: number;
-  onMonthChange: (m: number, y: number) => void;
-  rows: Attendance[];
-  weeklyOffDays: number[];
-  loading: boolean;
-}) {
-  const daysInMonth = new Date(year, month, 0).getDate();
-  const firstWeekday = new Date(year, month - 1, 1).getDay();
-  const byDay = useMemo(() => {
-    const map = new Map<number, Attendance>();
-    for (const r of rows) {
-      const d = Number(r.date.slice(8, 10));
-      if (d) map.set(d, r);
-    }
-    return map;
-  }, [rows]);
-
-  const cells: (number | null)[] = [
-    ...Array.from({ length: firstWeekday }, () => null),
-    ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
-  ];
-
-  return (
-    <div className="space-y-4">
-      <FilterBar>
-        <MonthPicker month={month} year={year} onChange={onMonthChange} />
-        <div className="flex flex-wrap gap-2 text-xs ml-auto">
-          <span className="inline-flex items-center gap-1 text-muted-foreground">
-            <CalendarIcon className="w-3.5 h-3.5" />
-            <List className="w-3.5 h-3.5 hidden" />
-            {STATUS_LABEL.map((s) => (
-              <span key={s.value} className={`rounded px-2 py-0.5 font-semibold ${CELL[s.value]}`}>
-                {SHORT[s.value]} = {s.title}
-              </span>
-            ))}
-          </span>
-        </div>
-      </FilterBar>
-
-      <Card className="!p-4">
-        {loading ? (
-          <p className="text-sm text-muted-foreground py-8 text-center">Loading monthly calendar…</p>
-        ) : (
-          <div className="grid grid-cols-7 gap-2">
-            {WEEKDAYS.map((w) => (
-              <div
-                key={w.value}
-                className={`text-center text-xs font-semibold py-1.5 ${
-                  weeklyOffDays.includes(w.value) ? 'text-destructive' : 'text-muted-foreground'
-                }`}
-              >
-                {w.short}
-              </div>
-            ))}
-            {cells.map((dayNum, idx) => {
-              if (!dayNum) return <div key={`empty-${idx}`} className="h-20 rounded-xl bg-muted/20" />;
-              const rec = byDay.get(dayNum);
-              const weekday = new Date(year, month - 1, dayNum).getDay();
-              const isOff = weeklyOffDays.includes(weekday);
-              return (
-                <div
-                  key={dayNum}
-                  className={`h-20 rounded-xl border p-2 flex flex-col justify-between transition-colors ${
-                    rec ? 'border-border bg-card' : isOff ? 'border-border/50 bg-muted/40' : 'border-border/60 bg-background'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className={`text-xs font-semibold ${isOff ? 'text-destructive' : 'text-foreground'}`}>{dayNum}</span>
-                    {rec ? (
-                      <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${CELL[rec.status]}`}>{SHORT[rec.status]}</span>
-                    ) : isOff ? (
-                      <span className="text-[10px] text-muted-foreground">Off</span>
-                    ) : null}
-                  </div>
-                  <div className="text-[10px] text-muted-foreground truncate">
-                    {rec?.check_in ? `${rec.check_in}${rec.check_out ? `–${rec.check_out}` : ''}` : rec ? rec.status.toLowerCase() : '—'}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </Card>
-    </div>
-  );
-}
-
-function LeaveHalfDayModal({
+function RequestLeaveModal({
   defaultDate,
-  userId,
-  defaultStatus,
-  defaultNotes,
-  projectId,
   onClose,
-  act,
+  onSubmit,
 }: {
   defaultDate: string;
-  userId: number;
-  defaultStatus: 'LEAVE' | 'HALF_DAY';
-  defaultNotes: string;
-  projectId?: number;
   onClose: () => void;
-  act: ReturnType<typeof useAction>;
+  onSubmit: (data: {
+    leave_type: LeaveType;
+    from_date: string;
+    to_date: string;
+    days: number;
+    session?: HalfDaySession;
+    reason: string;
+  }) => void;
 }) {
-  const [dateVal, setDateVal] = useState(defaultDate);
-  const [status, setStatus] = useState<'LEAVE' | 'HALF_DAY'>(defaultStatus);
-  const [notes, setNotes] = useState(defaultNotes);
+  const [leaveType, setLeaveType] = useState<LeaveType>('PAID_LEAVE');
+  const [fromDate, setFromDate] = useState(defaultDate);
+  const [toDate, setToDate] = useState(defaultDate);
+  const [session, setSession] = useState<HalfDaySession>('FIRST_HALF');
+  const [reason, setReason] = useState('');
+
+  const isHalf = leaveType === 'HALF_DAY';
+  const effectiveTo = isHalf ? fromDate : toDate;
+  const days = calculateLeaveDays(fromDate, effectiveTo, leaveType);
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    act.mutate(
-      {
-        method: 'put',
-        path: '/attendance',
-        body: {
-          date: dateVal,
-          project_id: projectId,
-          entries: [
-            {
-              user_master_id: userId,
-              status,
-              check_in: null,
-              check_out: null,
-              overtime_hours: 0,
-              notes: notes.trim() || null,
-            },
-          ],
-        },
-        success: status === 'LEAVE' ? 'Leave logged' : 'Half day logged',
-      },
-      { onSuccess: onClose },
-    );
+    if (!days) {
+      toast.error('End date must be on or after the start date.');
+      return;
+    }
+    if (!reason.trim()) {
+      toast.error('Please provide a reason for your leave request.');
+      return;
+    }
+    onSubmit({
+      leave_type: leaveType,
+      from_date: fromDate,
+      to_date: effectiveTo,
+      days,
+      session: isHalf ? session : undefined,
+      reason: reason.trim(),
+    });
   };
 
   return (
     <Modal
-      title="Log Leave / Half Day"
-      subtitle="Update your attendance status for a day"
+      title="Request leave"
+      subtitle="Submit leave details for Admin approval"
       onClose={onClose}
       footer={
         <>
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form="self-leave-form" loading={act.isPending}>
-            Submit
+          <Button type="submit" form="request-leave-form">
+            Submit leave request
           </Button>
         </>
       }
     >
-      <form id="self-leave-form" onSubmit={submit} className="space-y-4">
-        <Input label="Date" type="date" required value={dateVal} onChange={(e) => setDateVal(e.target.value)} />
+      <form id="request-leave-form" onSubmit={submit} className="space-y-4">
         <Select
-          label="Status"
-          value={status}
-          onChange={(e) => setStatus(e.target.value as 'LEAVE' | 'HALF_DAY')}
-          options={[
-            { value: 'LEAVE', label: 'Paid Leave' },
-            { value: 'HALF_DAY', label: 'Half Day' },
-          ]}
+          label="Leave type"
+          value={leaveType}
+          onChange={(e) => setLeaveType(e.target.value as LeaveType)}
+          options={LEAVE_TYPE_OPTIONS}
         />
-        <TextArea label="Reason / Notes" rows={3} placeholder="Optional note for supervisor / HR" value={notes} onChange={(e) => setNotes(e.target.value)} />
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <Input
+            label={isHalf ? 'Date' : 'From date'}
+            type="date"
+            required
+            value={fromDate}
+            onChange={(e) => {
+              const v = e.target.value;
+              setFromDate(v);
+              if (!isHalf && v > toDate) setToDate(v);
+            }}
+          />
+          {isHalf ? (
+            <Select
+              label="Half-day session"
+              value={session}
+              onChange={(e) => setSession(e.target.value as HalfDaySession)}
+              options={[
+                { value: 'FIRST_HALF', label: 'First half (Morning)' },
+                { value: 'SECOND_HALF', label: 'Second half (Afternoon)' },
+              ]}
+            />
+          ) : (
+            <Input
+              label="To date"
+              type="date"
+              required
+              min={fromDate}
+              value={toDate}
+              onChange={(e) => setToDate(e.target.value)}
+            />
+          )}
+        </div>
+
+        <div className="rounded-xl bg-muted/50 px-3.5 py-2.5 text-xs flex items-center justify-between">
+          <span className="text-muted-foreground">Requested duration</span>
+          <span className="font-semibold text-foreground">{days ? `${days} ${days === 1 ? 'day' : 'days'}` : 'Invalid range'}</span>
+        </div>
+
+        <TextArea
+          label="Reason / Details"
+          required
+          rows={3}
+          placeholder="Explain the reason for your leave request"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+        />
       </form>
     </Modal>
   );

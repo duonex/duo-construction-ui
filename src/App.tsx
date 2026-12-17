@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { ApiError } from '@/lib/api';
-import { hasRole, ROLE, SITE_ROLES } from '@/lib/access';
+import { isAdmin } from '@/lib/access';
 import { canAccess } from '@/lib/nav';
 import DashboardLayout from '@/components/DashboardLayout';
 import LoginPage from '@/pages/LoginPage';
@@ -79,8 +79,7 @@ function PublicRoute({ children }: { children: React.ReactNode }) {
 
 function AttendanceRedirect() {
   const { user } = useAuth();
-  const marker = hasRole(user, ROLE.ACCOUNTANT, ...SITE_ROLES);
-  return <Navigate to={marker ? '/attendance/company' : '/attendance/my'} replace />;
+  return <Navigate to={isAdmin(user) ? '/attendance/company' : '/attendance/my'} replace />;
 }
 
 const routes: [string, JSX.Element][] = [

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   CalendarCheck,
+  Check,
   CheckCheck,
   ChevronLeft,
   ChevronRight,
@@ -11,13 +12,17 @@ import {
   Save,
   SlidersHorizontal,
   Users,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAction, useApiQuery } from '@/hooks/use-api';
 import { useProjectOptions } from '@/hooks/use-lookups';
 import { hasRole, ROLE, SITE_ROLES } from '@/lib/access';
+import { api } from '@/lib/api';
 import { evaluateAttendancePunch, isDateLocked, useAttendanceRules } from '@/lib/attendance-rules';
+import { expandDateRange, leaveTypeLabel, useLeaveRequests, type LeaveRequest } from '@/lib/leave-requests';
 import { date as fmtDate, toInputDate } from '@/lib/format';
 import type { Attendance, AttendanceMonthly, AttendanceRoster, AttendanceStatus } from '@/lib/types';
 import {
@@ -55,11 +60,13 @@ const CELL: Record<AttendanceStatus, string> = {
 };
 const SHORT: Record<AttendanceStatus, string> = { PRESENT: 'P', HALF_DAY: '½', ABSENT: 'A', LEAVE: 'L', HOLIDAY: 'H' };
 
-type Tab = 'daily' | 'monthly' | 'records';
+type Tab = 'daily' | 'monthly' | 'records' | 'leaves';
 
 export default function CompanyAttendancePage() {
   const { user } = useAuth();
   const { policy } = useAttendanceRules();
+  const { rows: leaveRequests } = useLeaveRequests();
+  const pendingLeaves = leaveRequests.filter((l) => l.status === 'PENDING').length;
   const marker = hasRole(user, ROLE.ACCOUNTANT, ...SITE_ROLES);
   const [tab, setTab] = useState<Tab>(marker ? 'daily' : 'records');
 
@@ -67,7 +74,7 @@ export default function CompanyAttendancePage() {
     <div className="space-y-6">
       <PageHeader
         title="Company Attendance"
-        subtitle="Daily muster roll for staff and labour, company monthly sheet and attendance records."
+        subtitle="Daily muster roll for staff and labour, company monthly sheet, attendance records and leave approvals."
         actions={
           <Link
             to="/attendance/rules"
@@ -87,6 +94,7 @@ export default function CompanyAttendancePage() {
               ]
             : []),
           { value: 'records', label: 'Company records' },
+          { value: 'leaves', label: 'Leave requests', count: pendingLeaves || undefined },
         ]}
         value={tab}
         onChange={setTab}
@@ -94,6 +102,7 @@ export default function CompanyAttendancePage() {
       {tab === 'daily' && marker && <DailyRegister />}
       {tab === 'monthly' && marker && <MonthlySheet />}
       {tab === 'records' && <CompanyRecords marker={marker} />}
+      {tab === 'leaves' && <LeaveRequestsTab />}
     </div>
   );
 }
@@ -528,6 +537,146 @@ function CompanyRecords({ marker }: { marker: boolean }) {
       <p className="text-xs text-muted-foreground flex items-center gap-1.5">
         <Users className="w-3.5 h-3.5" /> Showing records you are allowed to see.
       </p>
+    </div>
+  );
+}
+
+/* ───────────── Leave requests approval ───────────── */
+
+function LeaveRequestsTab() {
+  const { user } = useAuth();
+  const qc = useQueryClient();
+  const { rows, updateRequest } = useLeaveRequests();
+  const [status, setStatus] = useState('PENDING');
+  const [search, setSearch] = useState('');
+
+  const filtered = rows.filter((r) => {
+    if (status && r.status !== status) return false;
+    const term = search.trim().toLowerCase();
+    return !term || `${r.employee_name} ${r.employee_code ?? ''} ${r.reason}`.toLowerCase().includes(term);
+  });
+
+  const approve = async (req: LeaveRequest) => {
+    updateRequest(req.id, {
+      status: 'APPROVED',
+      reviewed_by: user?.name ?? 'Admin',
+      reviewed_at: new Date().toISOString(),
+    });
+    const dates = expandDateRange(req.from_date, req.to_date);
+    const attStatus: AttendanceStatus = req.leave_type === 'HALF_DAY' ? 'HALF_DAY' : 'LEAVE';
+    let synced = 0;
+    for (const d of dates) {
+      try {
+        await api.put('/attendance', {
+          date: d,
+          entries: [
+            {
+              user_master_id: req.user_master_id,
+              status: attStatus,
+              check_in: null,
+              check_out: null,
+              overtime_hours: 0,
+              notes: `${leaveTypeLabel(req.leave_type)}: ${req.reason}`,
+            },
+          ],
+        });
+        synced++;
+      } catch {
+        // Leave request remains approved even if attendance API is offline
+      }
+    }
+    if (synced > 0) {
+      qc.invalidateQueries({ queryKey: ['/attendance'] });
+      qc.invalidateQueries({ queryKey: ['/dashboard'] });
+    }
+    toast.success(`Approved ${req.employee_name}'s leave request`);
+  };
+
+  const reject = (req: LeaveRequest) => {
+    updateRequest(req.id, {
+      status: 'REJECTED',
+      reviewed_by: user?.name ?? 'Admin',
+      reviewed_at: new Date().toISOString(),
+      reviewer_note: 'Declined by Admin',
+    });
+    toast.success(`Rejected ${req.employee_name}'s leave request`);
+  };
+
+  return (
+    <div className="space-y-4">
+      <FilterBar>
+        <Select
+          value={status}
+          onChange={(e) => setStatus(e.target.value)}
+          placeholder="All statuses"
+          options={[
+            { value: 'PENDING', label: 'Pending' },
+            { value: 'APPROVED', label: 'Approved' },
+            { value: 'REJECTED', label: 'Rejected' },
+            { value: 'CANCELLED', label: 'Cancelled' },
+          ]}
+        />
+        <SearchBox value={search} onChange={setSearch} placeholder="Search employee or reason…" />
+      </FilterBar>
+
+      <DataTable<LeaveRequest>
+        rows={filtered}
+        empty={<Empty title="No leave requests matching this filter" icon={CalendarCheck} />}
+        columns={[
+          {
+            header: 'Employee',
+            sort: (r) => r.employee_name,
+            cell: (r) => (
+              <div>
+                <p className="font-medium text-foreground">{r.employee_name}</p>
+                {r.employee_code && <p className="text-xs font-mono text-muted-foreground">{r.employee_code}</p>}
+              </div>
+            ),
+          },
+          {
+            header: 'Leave type',
+            sort: (r) => r.leave_type,
+            cell: (r) => (
+              <div>
+                <p className="font-medium text-foreground">{leaveTypeLabel(r.leave_type)}</p>
+                {r.session && (
+                  <p className="text-[11px] text-muted-foreground">
+                    {r.session === 'FIRST_HALF' ? 'First half' : 'Second half'}
+                  </p>
+                )}
+              </div>
+            ),
+          },
+          {
+            header: 'Dates',
+            sort: (r) => r.from_date,
+            cell: (r) => (r.from_date === r.to_date ? fmtDate(r.from_date) : `${fmtDate(r.from_date)} – ${fmtDate(r.to_date)}`),
+          },
+          { header: 'Days', cell: (r) => `${r.days} ${r.days === 1 ? 'day' : 'days'}` },
+          { header: 'Reason', cell: (r) => <span className="text-muted-foreground">{r.reason}</span> },
+          {
+            header: 'Status',
+            sort: (r) => r.status,
+            cell: (r) => (
+              <div>
+                <StatusBadge status={r.status} />
+                {r.reviewed_by && <p className="text-[11px] text-muted-foreground mt-0.5">by {r.reviewed_by}</p>}
+              </div>
+            ),
+          },
+          {
+            header: '',
+            className: 'text-right',
+            cell: (r) =>
+              r.status === 'PENDING' ? (
+                <div className="flex justify-end gap-1">
+                  <IconButton icon={Check} title="Approve leave" onClick={() => approve(r)} />
+                  <IconButton icon={X} danger title="Reject leave" onClick={() => reject(r)} />
+                </div>
+              ) : null,
+          },
+        ]}
+      />
     </div>
   );
 }

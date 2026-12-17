@@ -11,6 +11,10 @@ import {
   readAttendanceRules,
   writeAttendanceRules,
 } from '@/lib/attendance-rules';
+import {
+  calculateLeaveDays,
+  expandDateRange,
+} from '@/lib/leave-requests';
 import { canAccess, navFor } from '@/lib/nav';
 import type { AuthUser } from '@/lib/types';
 
@@ -28,7 +32,7 @@ function makeUser(overrides: Partial<AuthUser> = {}): AuthUser {
 }
 
 describe('Attendance dropdown navigation & access control', () => {
-  it('exposes My Attendance, Company Attendance and Attendance Rules under Attendance for staff', () => {
+  it('exposes My Attendance, Company Attendance and Attendance Rules under Attendance for Admin', () => {
     const groups = navFor(makeUser({ roles: [ROLE.ADMIN] }));
     const hrGroup = groups.find((g) => g.title === 'HR & Payroll');
     const attendance = hrGroup?.items.find((i) => i.path === '/attendance');
@@ -44,20 +48,33 @@ describe('Attendance dropdown navigation & access control', () => {
       '/attendance/company',
       '/attendance/rules',
     ]);
+    expect(canAccess(makeUser({ roles: [ROLE.ADMIN] }), '/attendance/company')).toBe(true);
   });
 
-  it('blocks Client users from Attendance routes while allowing employees', () => {
+  it('hides Company Attendance from non-admin roles while keeping My Attendance and Attendance Rules', () => {
+    for (const role of [ROLE.SITE_ENGINEER, ROLE.STORE_KEEPER, ROLE.ACCOUNTANT, ROLE.LABOUR]) {
+      const staffUser = makeUser({ roles: [role] });
+      const groups = navFor(staffUser);
+      const hrGroup = groups.find((g) => g.title === 'HR & Payroll');
+      const attendance = hrGroup?.items.find((i) => i.path === '/attendance');
+
+      expect(attendance?.children?.map((c) => c.label)).toEqual([
+        'My Attendance',
+        'Attendance Rules',
+      ]);
+      expect(canAccess(staffUser, '/attendance/company')).toBe(false);
+      expect(canAccess(staffUser, '/attendance/my')).toBe(true);
+      expect(canAccess(staffUser, '/attendance/rules')).toBe(true);
+    }
+  });
+
+  it('blocks Client users from all Attendance routes', () => {
     const client = makeUser({ master_type: 'CLIENT', roles: [ROLE.CLIENT] });
-    const labour = makeUser({ roles: [ROLE.LABOUR] });
 
     expect(canAccess(client, '/attendance')).toBe(false);
     expect(canAccess(client, '/attendance/my')).toBe(false);
     expect(canAccess(client, '/attendance/company')).toBe(false);
     expect(canAccess(client, '/attendance/rules')).toBe(false);
-
-    expect(canAccess(labour, '/attendance/my')).toBe(true);
-    expect(canAccess(labour, '/attendance/company')).toBe(true);
-    expect(canAccess(labour, '/attendance/rules')).toBe(true);
   });
 });
 
@@ -110,5 +127,16 @@ describe('Attendance Rules engine & storage', () => {
     expect(isDateLocked(oldStr, 7)).toBe(true);
     expect(isDateLocked(todayStr, 7)).toBe(false);
     expect(isDateLocked(oldStr, 0)).toBe(false);
+  });
+
+  it('computes leave request days and date ranges accurately', () => {
+    expect(calculateLeaveDays('2026-12-17', '2026-12-19', 'PAID_LEAVE')).toBe(3);
+    expect(calculateLeaveDays('2026-12-17', '2026-12-17', 'HALF_DAY')).toBe(0.5);
+    expect(calculateLeaveDays('2026-12-19', '2026-12-17', 'CASUAL_LEAVE')).toBe(0);
+    expect(expandDateRange('2026-12-17', '2026-12-19')).toEqual([
+      '2026-12-17',
+      '2026-12-18',
+      '2026-12-19',
+    ]);
   });
 });

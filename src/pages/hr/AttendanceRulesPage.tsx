@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
-import { hasRole, ROLE } from '@/lib/access';
+import { isAdmin } from '@/lib/access';
 import {
   evaluateAttendancePunch,
   newRuleProfileId,
@@ -46,7 +46,7 @@ import { confirmThen } from '@/components/erp/dialogs';
 
 export default function AttendanceRulesPage() {
   const { user } = useAuth();
-  const canManage = hasRole(user, ROLE.ACCOUNTANT);
+  const canManage = isAdmin(user);
   const { policy, profiles, updatedAt, updatePolicy, addProfile, updateProfile, deleteProfile, resetDefaults } = useAttendanceRules();
 
   const [draft, setDraft] = useState<AttendanceRulePolicy>(policy);
@@ -197,7 +197,7 @@ export default function AttendanceRulesPage() {
 
       {!canManage && (
         <Callout icon={Info}>
-          These attendance rules are active for your workspace. Only Administrators and Accountants can modify company rules.
+          Attendance rules are read-only for employees. You can view the active policy and shift schedules, but only Administrators can make changes.
         </Callout>
       )}
 

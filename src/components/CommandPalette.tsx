@@ -48,14 +48,30 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
         )}
         {groups.map((g, i) => (
           <CommandGroup key={i} heading={g.title ?? 'General'}>
-            {g.items.map((item) => {
+            {g.items.flatMap((item) => {
+              if (item.children?.length) {
+                return item.children.map((child) => {
+                  const ChildIcon = child.icon;
+                  return (
+                    <CommandItem
+                      key={child.path}
+                      value={`${item.label} ${child.label} ${g.title ?? ''} ${item.keywords ?? ''} ${child.keywords ?? ''}`}
+                      onSelect={() => go(child.path)}
+                    >
+                      <ChildIcon className="mr-2 text-muted-foreground" />
+                      <span>{child.label}</span>
+                      <span className="ml-auto text-xs text-muted-foreground">{item.label}</span>
+                    </CommandItem>
+                  );
+                });
+              }
               const Icon = item.icon;
-              return (
+              return [
                 <CommandItem key={item.path} value={`${item.label} ${g.title ?? ''} ${item.keywords ?? ''}`} onSelect={() => go(item.path)}>
                   <Icon className="mr-2 text-muted-foreground" />
                   {item.label}
-                </CommandItem>
-              );
+                </CommandItem>,
+              ];
             })}
           </CommandGroup>
         ))}

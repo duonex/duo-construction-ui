@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { ApiError } from '@/lib/api';
+import { hasRole, ROLE, SITE_ROLES } from '@/lib/access';
 import { canAccess } from '@/lib/nav';
 import DashboardLayout from '@/components/DashboardLayout';
 import LoginPage from '@/pages/LoginPage';
@@ -24,7 +25,9 @@ const MaterialRequestsPage = lazy(() => import('@/pages/inventory/MaterialReques
 const ToolsPage = lazy(() => import('@/pages/inventory/ToolsPage'));
 const ToolRequestsPage = lazy(() => import('@/pages/inventory/ToolRequestsPage'));
 const ToolRentalsPage = lazy(() => import('@/pages/inventory/ToolRentalsPage'));
-const AttendancePage = lazy(() => import('@/pages/hr/AttendancePage'));
+const MyAttendancePage = lazy(() => import('@/pages/hr/MyAttendancePage'));
+const CompanyAttendancePage = lazy(() => import('@/pages/hr/CompanyAttendancePage'));
+const AttendanceRulesPage = lazy(() => import('@/pages/hr/AttendanceRulesPage'));
 const PayrollPage = lazy(() => import('@/pages/hr/PayrollPage'));
 const AdvancesPage = lazy(() => import('@/pages/hr/AdvancesPage'));
 const PurchasesPage = lazy(() => import('@/pages/accounts/PurchasesPage'));
@@ -74,6 +77,12 @@ function PublicRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+function AttendanceRedirect() {
+  const { user } = useAuth();
+  const marker = hasRole(user, ROLE.ACCOUNTANT, ...SITE_ROLES);
+  return <Navigate to={marker ? '/attendance/company' : '/attendance/my'} replace />;
+}
+
 const routes: [string, JSX.Element][] = [
   ['/', <DashboardPage />],
   // Module 1 — user masters
@@ -93,7 +102,10 @@ const routes: [string, JSX.Element][] = [
   ['/tool-requests', <ToolRequestsPage />],
   ['/tool-rentals', <ToolRentalsPage />],
   // Module 5 — HR & payroll
-  ['/attendance', <AttendancePage />],
+  ['/attendance', <AttendanceRedirect />],
+  ['/attendance/my', <MyAttendancePage />],
+  ['/attendance/company', <CompanyAttendancePage />],
+  ['/attendance/rules', <AttendanceRulesPage />],
   ['/payroll', <PayrollPage />],
   ['/advances', <AdvancesPage />],
   // Module 6 — accounts

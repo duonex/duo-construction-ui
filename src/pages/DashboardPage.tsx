@@ -394,7 +394,7 @@ export default function DashboardPage() {
           <Card
             title="Today’s attendance"
             actions={
-              <Link to="/attendance" className="text-xs text-primary hover:underline">
+              <Link to="/attendance/company" className="text-xs text-primary hover:underline">
                 {att.unmarked ? 'Mark now' : 'Open register'}
               </Link>
             }

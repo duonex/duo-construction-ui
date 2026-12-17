@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Settings, LogOut, Menu, X, ChevronDown, ChevronRight, Search, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { navFor } from '@/lib/nav';
+import { navFor, type NavItem } from '@/lib/nav';
 import { roleLabel } from '@/lib/access';
 import { CommandPalette } from '@/components/CommandPalette';
 
@@ -30,17 +30,34 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [collapsed, setCollapsed] = useStoredState<string[]>(COLLAPSED_KEY, []);
   const [rail, setRail] = useStoredState<boolean>(RAIL_KEY, false);
+  const [openMenus, setOpenMenus] = useState<Record<string, boolean>>({});
+  const [railPopover, setRailPopover] = useState<{ item: NavItem; top: number; left: number } | null>(null);
 
   const groups = navFor(user);
   const isActive = (path: string) => (path === '/' ? location.pathname === '/' : location.pathname.startsWith(path));
   const activeItem = groups
-    .flatMap((g) => g.items.map((i) => ({ ...i, group: g.title })))
+    .flatMap((g) =>
+      g.items.flatMap((i) =>
+        i.children?.length
+          ? i.children.map((c) => ({ ...c, group: g.title, parent: i }))
+          : [{ ...i, group: g.title, parent: undefined as NavItem | undefined }],
+      ),
+    )
     .filter((i) => isActive(i.path))
     .sort((a, b) => b.path.length - a.path.length)[0];
   const current = activeItem?.label ?? (location.pathname.startsWith('/settings') ? 'Settings' : 'Dashboard');
-  const isDetail = activeItem && location.pathname !== activeItem.path;
+  const isDetail = activeItem && !activeItem.parent && location.pathname !== activeItem.path;
+
+  useEffect(() => {
+    setRailPopover(null);
+    const activeParent = groups.flatMap((g) => g.items).find((i) => i.children?.some((c) => isActive(c.path)));
+    if (activeParent) {
+      setOpenMenus((prev) => (prev[activeParent.path] ? prev : { ...prev, [activeParent.path]: true }));
+    }
+  }, [location.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggleGroup = (title: string) => setCollapsed((c) => (c.includes(title) ? c.filter((t) => t !== title) : [...c, title]));
+  const toggleMenu = (path: string) => setOpenMenus((m) => ({ ...m, [path]: !m[path] }));
   const mac = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform);
 
   return (
@@ -69,7 +86,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
         <nav className="flex-1 px-3 py-4 space-y-3 overflow-y-auto">
           {groups.map((group, gi) => {
-            const hasActive = group.items.some((i) => isActive(i.path));
+            const hasActive = group.items.some((i) => isActive(i.path) || i.children?.some((c) => isActive(c.path)));
             const closed = !!group.title && collapsed.includes(group.title) && !hasActive && !rail;
             return (
               <div key={gi} className="space-y-0.5">
@@ -89,6 +106,59 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 {!closed &&
                   group.items.map((item) => {
                     const Icon = item.icon;
+                    if (item.children?.length) {
+                      const hasActiveChild = item.children.some((c) => isActive(c.path));
+                      const isOpen = !!openMenus[item.path];
+                      return (
+                        <div key={item.path} className="space-y-0.5">
+                          <button
+                            type="button"
+                            aria-expanded={rail ? railPopover?.item.path === item.path : isOpen}
+                            title={rail ? item.label : undefined}
+                            onClick={(e) => {
+                              if (rail) {
+                                const rect = e.currentTarget.getBoundingClientRect();
+                                setRailPopover((p) => (p?.item.path === item.path ? null : { item, top: rect.top, left: rect.right + 8 }));
+                              } else {
+                                toggleMenu(item.path);
+                              }
+                            }}
+                            className={`sidebar-nav-item !py-2.5 text-sm w-full text-left ${
+                              hasActiveChild && (!isOpen || rail)
+                                ? 'active'
+                                : hasActiveChild
+                                  ? 'bg-sidebar-accent/70 text-white font-medium'
+                                  : ''
+                            } ${rail ? 'lg:justify-center lg:!px-0' : 'justify-between'}`}
+                          >
+                            <span className="flex items-center gap-3 min-w-0">
+                              <Icon className="w-[18px] h-[18px] shrink-0" />
+                              <span className={rail ? 'lg:hidden' : 'truncate'}>{item.label}</span>
+                            </span>
+                            {!rail && (isOpen ? <ChevronDown className="w-4 h-4 shrink-0 opacity-80" /> : <ChevronRight className="w-4 h-4 shrink-0 opacity-80" />)}
+                          </button>
+                          {!rail && isOpen && (
+                            <div className="ml-4 pl-2.5 border-l border-sidebar-border/80 space-y-0.5">
+                              {item.children.map((child) => {
+                                const ChildIcon = child.icon;
+                                const childActive = isActive(child.path);
+                                return (
+                                  <Link
+                                    key={child.path}
+                                    to={child.path}
+                                    onClick={() => setSidebarOpen(false)}
+                                    className={`sidebar-nav-item !py-2 !px-3 text-[13px] ${childActive ? 'active' : ''}`}
+                                  >
+                                    <ChildIcon className="w-4 h-4 shrink-0" />
+                                    <span className="truncate">{child.label}</span>
+                                  </Link>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    }
                     const active =
                       isActive(item.path) && !group.items.some((o) => o.path !== item.path && o.path.length > item.path.length && isActive(o.path));
                     return (
@@ -152,6 +222,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 <>
                   <ChevronRight className="w-3 h-3" />
                   <span>{activeItem.group}</span>
+                </>
+              )}
+              {activeItem?.parent && (
+                <>
+                  <ChevronRight className="w-3 h-3" />
+                  <span>{activeItem.parent.label}</span>
                 </>
               )}
               {isDetail && (
@@ -227,6 +303,38 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </main>
       </div>
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+      {rail && railPopover && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setRailPopover(null)} />
+          <div
+            className="fixed z-50 w-56 rounded-xl bg-card border border-border shadow-xl py-2"
+            style={{ top: railPopover.top, left: railPopover.left }}
+          >
+            <p className="px-3 pb-1.5 mb-1 border-b border-border text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+              {railPopover.item.label}
+            </p>
+            <div className="px-1.5 space-y-0.5">
+              {railPopover.item.children?.map((child) => {
+                const ChildIcon = child.icon;
+                const childActive = isActive(child.path);
+                return (
+                  <Link
+                    key={child.path}
+                    to={child.path}
+                    onClick={() => setRailPopover(null)}
+                    className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors ${
+                      childActive ? 'bg-primary text-primary-foreground font-medium' : 'text-foreground hover:bg-muted'
+                    }`}
+                  >
+                    <ChildIcon className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{child.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

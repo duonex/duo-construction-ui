@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Ban,
   CalendarPlus,
+  Camera,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -11,13 +12,13 @@ import {
   List,
   LogIn,
   LogOut,
+  MapPin,
   Rows3,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAction, useApiQuery } from '@/hooks/use-api';
-import { useProjectOptions } from '@/hooks/use-lookups';
-import { isAdmin } from '@/lib/access';
+import { can, isAdmin } from '@/lib/access';
 import { evaluateAttendancePunch, useAttendanceRules } from '@/lib/attendance-rules';
 import {
   calculateLeaveDays,
@@ -29,7 +30,8 @@ import {
   type LeaveType,
 } from '@/lib/leave-requests';
 import { date as fmtDate, toInputDate } from '@/lib/format';
-import type { Attendance, AttendanceStatus } from '@/lib/types';
+import type { Attendance, AttendanceAssignedProject, AttendanceStatus, AttendanceTodayResponse } from '@/lib/types';
+import { AttendancePunchModal, type GpsReading } from '@/components/hr/AttendancePunchModal';
 import {
   Button,
   DataTable,
@@ -97,11 +99,6 @@ const STATUS_LABEL: Record<AttendanceStatus, string> = {
   HOLIDAY: 'Holiday',
 };
 
-const nowHHmm = () => {
-  const d = new Date();
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-};
-
 function parseYmd(ymd: string): Date {
   const [y, m, d] = ymd.split('-').map(Number);
   return new Date(y, m - 1, d);
@@ -143,6 +140,9 @@ function buildWeekDays(focusYmd: string) {
 export default function MyAttendancePage() {
   const { user } = useAuth();
   const admin = isAdmin(user);
+  const canCheckIn = !admin && can(user, 'attendance', 'CHECK_IN');
+  const canCheckOut = !admin && can(user, 'attendance', 'CHECK_OUT');
+  const canRequestLeave = !admin && can(user, 'leaves', 'CREATE');
   const { policy } = useAttendanceRules();
   const { rows: allLeaves, addRequest: addLeaveRequest, updateRequest: updateLeaveRequest } = useLeaveRequests();
   const today = toInputDate(new Date());
@@ -152,6 +152,8 @@ export default function MyAttendancePage() {
   const [statusFilter, setStatusFilter] = useState('');
   const [projectId, setProjectId] = useState('');
   const [leaveOpen, setLeaveOpen] = useState(false);
+  const [punchMode, setPunchMode] = useState<'check-in' | 'check-out' | null>(null);
+  const [punchError, setPunchError] = useState<string | null>(null);
 
   const focusObj = useMemo(() => parseYmd(focusDate), [focusDate]);
   const month = focusObj.getMonth() + 1;
@@ -163,21 +165,64 @@ export default function MyAttendancePage() {
   const queryFrom = view === 'week' ? weekDays[0].dateStr : toInputDate(new Date(year, month - 1, 1));
   const queryTo = view === 'week' ? weekDays[6].dateStr : toInputDate(new Date(year, month, 0));
 
-  const projects = useProjectOptions({ openOnly: true });
   const act = useAction(['/attendance', '/payroll', '/payslips']);
 
-  const todayQ = useApiQuery<Attendance[]>('/attendance', { from: today, to: today }, { enabled: !admin });
+  const todayQ = useApiQuery<AttendanceTodayResponse>('/attendance/today', undefined, { enabled: !admin });
   const periodQ = useApiQuery<Attendance[]>('/attendance', {
     from: queryFrom,
     to: queryTo,
     status: view === 'list' ? statusFilter || undefined : undefined,
   });
 
+  const todayData = useMemo(
+    () => (todayQ.data && !Array.isArray(todayQ.data) ? todayQ.data : null),
+    [todayQ.data],
+  );
+  const assignedProjects = useMemo(() => todayData?.assigned_projects ?? [], [todayData]);
+
+  useEffect(() => {
+    if (assignedProjects.length === 1 && !projectId) {
+      setProjectId(String(assignedProjects[0].id));
+    }
+  }, [assignedProjects, projectId]);
+
+  const projectOptions = useMemo(
+    () =>
+      assignedProjects.map((p) => ({
+        value: p.id,
+        label: p.code ? `${p.code} · ${p.name}` : p.name,
+      })),
+    [assignedProjects],
+  );
+
   const ownOnly = (rows: Attendance[] | undefined) =>
     (rows ?? []).filter((r) => !user || r.user_master_id === user.id || r.employee?.id === user.id);
 
-  const todayRecord = useMemo(() => ownOnly(todayQ.data)[0] ?? null, [todayQ.data, user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const todayRecord = todayData?.attendance ?? null;
   const rows = useMemo(() => ownOnly(periodQ.data), [periodQ.data, user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const selectedCheckInProject = useMemo(
+    () => assignedProjects.find((p) => String(p.id) === projectId) ?? null,
+    [assignedProjects, projectId],
+  );
+
+  const selectedCheckOutProject = useMemo<AttendanceAssignedProject | null>(() => {
+    if (!todayRecord) return null;
+    const byRecord = assignedProjects.find((p) => p.id === todayRecord.project_id);
+    if (byRecord) return byRecord;
+    if (todayRecord.project_id) {
+      return {
+        id: todayRecord.project_id,
+        code: todayRecord.project?.code ?? null,
+        name: todayRecord.project?.name ?? 'Assigned Project',
+        check_in_method: 'SELFIE_AND_LOCATION',
+        check_in_time: todayData?.configured_timing?.check_in_time ?? null,
+        check_out_time: todayData?.configured_timing?.check_out_time ?? null,
+        has_gps_configured: true,
+      };
+    }
+    return selectedCheckInProject;
+  }, [assignedProjects, selectedCheckInProject, todayData?.configured_timing, todayRecord]);
 
   const myLeaves = useMemo(
     () => (user ? allLeaves.filter((l) => l.user_master_id === user.id) : []),
@@ -225,54 +270,79 @@ export default function MyAttendancePage() {
       : `${MONTH_NAMES[month - 1]} ${year}`;
 
   const handleCheckIn = () => {
-    if (!user) return;
-    if (policy.requireSiteOnMuster && !projectId) return;
-    const checkIn = nowHHmm();
-    const evalPunch = evaluateAttendancePunch(checkIn, null, policy);
-    act.mutate({
-      method: 'put',
-      path: '/attendance',
-      body: {
-        date: today,
-        project_id: projectId ? Number(projectId) : undefined,
-        entries: [
-          {
-            user_master_id: user.id,
-            status: evalPunch.suggestedStatus,
-            check_in: checkIn,
-            check_out: null,
-            overtime_hours: 0,
-            notes: null,
-          },
-        ],
-      },
-      success: `Checked in at ${checkIn}`,
-    });
+    if (!user || act.isPending) return;
+    if (todayRecord?.check_in) {
+      toast.error('Check-in already completed for today.');
+      return;
+    }
+    if (todayData?.permissions && !todayData.permissions.can_check_in) {
+      toast.error('You do not have permission to check in.');
+      return;
+    }
+    if (!selectedCheckInProject) {
+      toast.error(
+        assignedProjects.length === 0
+          ? 'No active project is assigned to your account.'
+          : 'Please select a site before checking in.',
+      );
+      return;
+    }
+    setPunchError(null);
+    setPunchMode('check-in');
   };
 
   const handleCheckOut = () => {
-    if (!user || !todayRecord) return;
-    const checkOut = nowHHmm();
-    const evalPunch = evaluateAttendancePunch(todayRecord.check_in, checkOut, policy);
-    act.mutate({
-      method: 'put',
-      path: '/attendance',
-      body: {
-        date: today,
-        project_id: todayRecord.project_id ?? (projectId ? Number(projectId) : undefined),
-        entries: [
-          {
-            user_master_id: user.id,
-            status: evalPunch.suggestedStatus,
-            check_in: todayRecord.check_in,
-            check_out: checkOut,
-            overtime_hours: evalPunch.overtimeHours,
-            notes: todayRecord.notes ?? null,
-          },
-        ],
+    if (!user || !todayRecord?.check_in || act.isPending) return;
+    if (todayRecord.check_out) {
+      toast.error('Check-out already completed for today.');
+      return;
+    }
+    if (todayData?.permissions && !todayData.permissions.can_check_out) {
+      toast.error('You do not have permission to check out.');
+      return;
+    }
+    if (!selectedCheckOutProject) {
+      toast.error('Project information is required for check-out.');
+      return;
+    }
+    setPunchError(null);
+    setPunchMode('check-out');
+  };
+
+  const handlePunchSubmit = ({ gps, selfieFile, notes }: { gps: GpsReading; selfieFile: File | null; notes: string }) => {
+    const targetProject = punchMode === 'check-in' ? selectedCheckInProject : selectedCheckOutProject;
+    if (!punchMode || !targetProject || act.isPending) return;
+
+    const formData = new FormData();
+    formData.append('project_id', String(targetProject.id));
+    formData.append('latitude', String(gps.latitude));
+    formData.append('longitude', String(gps.longitude));
+    formData.append('gps_accuracy', String(gps.accuracy));
+    if (selfieFile) {
+      formData.append('selfie', selfieFile);
+    }
+    if (notes.trim()) {
+      formData.append('notes', notes.trim());
+    }
+
+    setPunchError(null);
+    act.mutate(
+      {
+        method: 'post',
+        path: punchMode === 'check-in' ? '/attendance/check-in' : '/attendance/check-out',
+        body: formData,
+        success: punchMode === 'check-in' ? 'Checked in successfully' : 'Checked out successfully',
       },
-      success: `Checked out at ${checkOut}`,
-    });
+      {
+        onSuccess: () => {
+          setPunchMode(null);
+          setPunchError(null);
+        },
+        onError: (err) => {
+          setPunchError(err.message);
+        },
+      },
+    );
   };
 
   const exportCsv = () => {
@@ -329,84 +399,101 @@ export default function MyAttendancePage() {
             {todayRecord && <StatusBadge status={todayRecord.status} />}
           </div>
 
-          {!policy.allowSelfCheckIn ? (
-            <div className="flex flex-col items-center justify-center text-center py-8">
-              <div className="w-12 h-12 rounded-2xl bg-muted/80 flex items-center justify-center mb-3">
-                <Clock className="w-5 h-5 text-muted-foreground" />
-              </div>
-              <p className="text-sm font-semibold text-foreground">No shifts to check in to</p>
-              <p className="text-xs text-muted-foreground mt-1 max-w-sm">
-                Self check-in is currently disabled by Attendance Rules. Your supervisor or HR marks your daily muster.
-              </p>
-            </div>
-          ) : (
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 rounded-xl border border-border/70 bg-background/60 p-4">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 flex-1">
-                <div>
-                  <p className="text-xs text-muted-foreground">Shift</p>
-                  <p className="text-sm font-semibold text-foreground mt-0.5">
-                    {policy.shiftStart} – {policy.shiftEnd}
-                  </p>
-                  <p className="text-[11px] text-muted-foreground">{policy.gracePeriodMinutes}m grace</p>
-                </div>
-                <div>
-                  <p className="text-xs text-muted-foreground">Check In</p>
-                  <p className="text-sm font-semibold text-foreground mt-0.5">{todayRecord?.check_in ?? '—'}</p>
-                  {todayRecord?.check_in && todayEval && (
-                    <p className={`text-[11px] font-medium ${todayEval.isLate ? 'text-amber-600' : 'text-emerald-600'}`}>
-                      {todayEval.isLate ? `Late by ${todayEval.rawLateMinutes}m` : 'On time'}
-                    </p>
-                  )}
-                </div>
-                <div>
-                  <p className="text-xs text-muted-foreground">Check Out</p>
-                  <p className="text-sm font-semibold text-foreground mt-0.5">{todayRecord?.check_out ?? '—'}</p>
-                  {todayRecord?.project?.name && (
-                    <p className="text-[11px] text-muted-foreground truncate">{todayRecord.project.name}</p>
-                  )}
-                </div>
-                <div>
-                  <p className="text-xs text-muted-foreground">Worked / OT</p>
-                  <p className="text-sm font-semibold text-foreground mt-0.5">
-                    {todayEval?.workedHours ? `${todayEval.workedHours} h` : '—'}
-                    {Number(todayRecord?.overtime_hours) > 0 && (
-                      <span className="ml-1.5 text-xs text-primary">+{Number(todayRecord?.overtime_hours)}h OT</span>
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 rounded-xl border border-border/70 bg-background/60 p-4">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 flex-1">
+              <div>
+                <p className="text-xs text-muted-foreground">Shift</p>
+                <p className="text-sm font-semibold text-foreground mt-0.5">
+                  {(selectedCheckInProject?.check_in_time ?? todayData?.configured_timing?.check_in_time) &&
+                  (selectedCheckInProject?.check_out_time ?? todayData?.configured_timing?.check_out_time)
+                    ? `${selectedCheckInProject?.check_in_time ?? todayData?.configured_timing?.check_in_time} – ${selectedCheckInProject?.check_out_time ?? todayData?.configured_timing?.check_out_time}`
+                    : 'Configured per site'}
+                </p>
+                {(selectedCheckInProject ?? selectedCheckOutProject) && (
+                  <p className="text-[11px] text-muted-foreground inline-flex items-center gap-1 mt-0.5">
+                    {(selectedCheckInProject ?? selectedCheckOutProject)?.check_in_method === 'SELFIE_AND_LOCATION' ? (
+                      <>
+                        <Camera className="w-3 h-3" /> Selfie + GPS
+                      </>
+                    ) : (
+                      <>
+                        <MapPin className="w-3 h-3" /> GPS Location
+                      </>
                     )}
                   </p>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2.5">
-                {!todayRecord?.check_in && (
-                  <Select
-                    options={projects.options}
-                    placeholder={policy.requireSiteOnMuster ? 'Select site (required)…' : 'Site (optional)'}
-                    value={projectId}
-                    onChange={(e) => setProjectId(e.target.value)}
-                    className="min-w-[180px]"
-                  />
                 )}
-                {!todayRecord?.check_in ? (
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Check In</p>
+                <p className="text-sm font-semibold text-foreground mt-0.5">{todayRecord?.check_in ?? '—'}</p>
+                {todayRecord?.check_in_latitude != null && todayRecord?.check_in_longitude != null && (
+                  <p className="text-[11px] text-emerald-600 inline-flex items-center gap-1">
+                    <MapPin className="w-3 h-3" /> GPS verified
+                    {todayRecord.check_in_selfie_path ? ' · Selfie' : ''}
+                  </p>
+                )}
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Check Out</p>
+                <p className="text-sm font-semibold text-foreground mt-0.5">{todayRecord?.check_out ?? '—'}</p>
+                {todayRecord?.project?.name && (
+                  <p className="text-[11px] text-muted-foreground truncate">{todayRecord.project.name}</p>
+                )}
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Worked / OT</p>
+                <p className="text-sm font-semibold text-foreground mt-0.5">
+                  {todayEval?.workedHours ? `${todayEval.workedHours} h` : '—'}
+                  {Number(todayRecord?.overtime_hours) > 0 && (
+                    <span className="ml-1.5 text-xs text-primary">+{Number(todayRecord?.overtime_hours)}h OT</span>
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              {!todayRecord?.check_in && (
+                <Select
+                  options={projectOptions}
+                  placeholder={assignedProjects.length ? 'Select site (required)…' : 'No active site assigned'}
+                  value={projectId}
+                  onChange={(e) => setProjectId(e.target.value)}
+                  className="min-w-[200px]"
+                />
+              )}
+              {!todayRecord?.check_in ? (
+                canCheckIn && (
                   <Button
                     icon={LogIn}
                     loading={act.isPending}
-                    disabled={policy.requireSiteOnMuster && !projectId}
+                    disabled={
+                      todayData?.permissions?.can_check_in === false ||
+                      (assignedProjects.length > 0 && !projectId)
+                    }
                     onClick={handleCheckIn}
                   >
                     Check in
                   </Button>
-                ) : !todayRecord.check_out ? (
-                  <Button icon={LogOut} variant="success" loading={act.isPending} onClick={handleCheckOut}>
+                )
+              ) : !todayRecord.check_out ? (
+                canCheckOut && (
+                  <Button
+                    icon={LogOut}
+                    variant="success"
+                    loading={act.isPending}
+                    disabled={todayData?.permissions?.can_check_out === false}
+                    onClick={handleCheckOut}
+                  >
                     Check out
                   </Button>
-                ) : (
-                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 px-3 py-2 rounded-xl">
-                    <Clock className="w-3.5 h-3.5" /> Shift completed
-                  </span>
-                )}
-              </div>
+                )
+              ) : (
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 px-3 py-2 rounded-xl">
+                  <Clock className="w-3.5 h-3.5" /> Shift completed
+                </span>
+              )}
             </div>
-          )}
+          </div>
         </div>
       )}
 
@@ -508,7 +595,7 @@ export default function MyAttendancePage() {
               </>
             )}
 
-            {!admin && (
+            {canRequestLeave && (
               <button
                 type="button"
                 onClick={() => setLeaveOpen(true)}
@@ -787,6 +874,20 @@ export default function MyAttendancePage() {
           )}
         </div>
       </div>
+
+      {!admin && punchMode && (punchMode === 'check-in' ? selectedCheckInProject : selectedCheckOutProject) && (
+        <AttendancePunchModal
+          mode={punchMode}
+          project={(punchMode === 'check-in' ? selectedCheckInProject : selectedCheckOutProject)!}
+          isSubmitting={act.isPending}
+          serverError={punchError}
+          onClose={() => {
+            setPunchMode(null);
+            setPunchError(null);
+          }}
+          onSubmit={handlePunchSubmit}
+        />
+      )}
 
       {!admin && leaveOpen && user && (
         <RequestLeaveModal

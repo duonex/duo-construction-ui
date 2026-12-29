@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { CheckCircle2, ExternalLink, IndianRupee, Plus, Trash2, XCircle } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useApiQuery } from '@/hooks/use-api';
-import { hasRole, isAdmin, isClient, ROLE, SITE_ROLES } from '@/lib/access';
+import { can, isClient } from '@/lib/access';
 import { date, humanize, money, toInputDate } from '@/lib/format';
 import { newWorkspaceId, useWorkspaceList } from '@/lib/project-workspace';
 import type { ExpenseCategory, Invoice, PaymentMethod, Project, Purchase, SiteExpense } from '@/lib/types';
@@ -39,9 +39,9 @@ const EXPENSE_CAT_OPTS: { value: ExpenseCategory; label: string }[] = [
 export function ExpensesModule({ project }: { project: Project }) {
   const { user } = useAuth();
   const client = isClient(user);
-  const accounts = hasRole(user, ROLE.ACCOUNTANT);
-  const canSubmit = isAdmin(user) || hasRole(user, ROLE.ACCOUNTANT, ...SITE_ROLES);
-  const canApprove = isAdmin(user) || accounts;
+  const accounts = !client && can(user, 'accounts_finance', 'VIEW');
+  const canSubmit = !client && (can(user, 'tasks_site_reports', 'CREATE') || can(user, 'accounts_finance', 'CREATE'));
+  const canApprove = !client && can(user, 'accounts_finance', 'APPROVE');
 
   const [sub, setSub] = useState<'petty' | 'ledger' | 'bills'>(client ? 'bills' : accounts ? 'ledger' : 'petty');
   const [creating, setCreating] = useState(false);

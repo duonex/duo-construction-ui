@@ -8,7 +8,7 @@ const rs = (n: number | null | undefined) =>
 const d = (v: string | null | undefined) => (v ? new Date(v).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-');
 
 /** Downloads a quotation as a PDF. */
-export function downloadQuotationPdf(q: Quotation, company = 'CPR Construction') {
+export function downloadQuotationPdf(q: Quotation, company = 'Construction CRM') {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const W = doc.internal.pageSize.getWidth();
 
@@ -160,7 +160,7 @@ function footer(doc: jsPDF) {
 }
 
 /** Downloads a sales invoice as a PDF. */
-export function downloadInvoicePdf(inv: Invoice, company = 'CPR Construction') {
+export function downloadInvoicePdf(inv: Invoice, company = 'Construction CRM') {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const W = doc.internal.pageSize.getWidth();
   header(doc, company, inv.status === 'DRAFT' ? 'PROFORMA (DRAFT)' : 'TAX INVOICE');
@@ -251,7 +251,7 @@ export function downloadInvoicePdf(inv: Invoice, company = 'CPR Construction') {
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 /** Downloads a payslip as a PDF. */
-export function downloadPayslipPdf(p: Payslip, company = 'CPR Construction') {
+export function downloadPayslipPdf(p: Payslip, company = 'Construction CRM') {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const W = doc.internal.pageSize.getWidth();
   header(doc, company, `PAYSLIP · ${MONTH_NAMES[p.month - 1].toUpperCase()} ${p.year}`);

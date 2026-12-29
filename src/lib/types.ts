@@ -2,6 +2,69 @@
 
 export type MasterType = 'CLIENT' | 'EMPLOYEE' | 'SUBCONTRACTOR' | 'SUPPLIER';
 
+export type ApplicationRoleCode = 'ADMIN' | 'HR' | 'SITE_ENGINEER' | 'EMPLOYEE' | 'FINANCE';
+
+export type RbacModuleKey =
+  | 'dashboard'
+  | 'employees'
+  | 'projects'
+  | 'attendance'
+  | 'leaves'
+  | 'payroll'
+  | 'salary_advances'
+  | 'accounts_finance'
+  | 'materials_inventory'
+  | 'purchases_vendors'
+  | 'boq_estimation'
+  | 'tasks_site_reports'
+  | 'documents_contracts'
+  | 'company_settings';
+
+export type PermissionMatrix = Record<RbacModuleKey, Record<string, boolean>>;
+
+export interface RbacModuleDefinition {
+  key: RbacModuleKey;
+  name: string;
+  description: string;
+  standardPermissions: string[];
+  specialPermissions: {
+    key: string;
+    label: string;
+    description: string;
+  }[];
+}
+
+export interface RbacMeResponse {
+  user_id: number;
+  master_type: MasterType;
+  is_admin: boolean;
+  roles: string[];
+  application_roles: ApplicationRoleCode[];
+  permissions: PermissionMatrix;
+  attendance_permission: {
+    can_view: boolean;
+    can_check_in: boolean;
+    can_check_out: boolean;
+    can_mark_manual: boolean;
+    can_edit: boolean;
+    can_delete: boolean;
+    can_view_reports: boolean;
+  } | null;
+}
+
+export interface RbacAuditLogEntry {
+  id: number;
+  role: { id: number; code: string; name: string } | null;
+  target_user: { id: number; code: string | null; name: string } | null;
+  actor: { id: number; code: string | null; name: string };
+  module_key: string;
+  module_name: string;
+  permission_key: string;
+  previous_value: string;
+  new_value: string;
+  changed_at: string;
+}
+
 export interface AuthUser {
   id: number;
   code: string | null;
@@ -10,6 +73,8 @@ export interface AuthUser {
   email: string | null;
   username: string | null;
   roles: string[];
+  permissions?: PermissionMatrix;
+  attendance_permission?: RbacMeResponse['attendance_permission'];
 }
 
 export interface Ref {
@@ -94,6 +159,10 @@ export interface Project {
   site_name: string | null;
   site_address: string | null;
   city: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  attendance_radius_m?: number;
+  attendance_settings?: ProjectAttendanceSettings | null;
   total_sqft: number | null;
   budget: number;
   progress: number;
@@ -438,11 +507,52 @@ export interface Attendance {
   project_id: number | null;
   check_in: string | null;
   check_out: string | null;
+  check_in_latitude?: number | null;
+  check_in_longitude?: number | null;
+  check_in_gps_accuracy?: number | null;
+  check_in_selfie_path?: string | null;
+  check_out_latitude?: number | null;
+  check_out_longitude?: number | null;
+  check_out_gps_accuracy?: number | null;
+  check_out_selfie_path?: string | null;
   overtime_hours: number;
   notes: string | null;
   marked_by: number | null;
   employee?: EmployeeRef;
   project?: Ref | null;
+}
+
+export type AttendanceCheckInMethod = 'SELFIE_AND_LOCATION' | 'LOCATION';
+export type AttendanceLocationMode = 'STRICT' | 'TOLERANT';
+
+export interface ProjectAttendanceSettings {
+  id?: number | null;
+  project_id?: number;
+  check_in_method: AttendanceCheckInMethod;
+  location_mode: AttendanceLocationMode;
+  required_gps_accuracy: number;
+  grace_period_minutes: number;
+  half_day_hours: number;
+  check_in_time: string | null;
+  check_out_time: string | null;
+}
+
+export interface AttendanceAssignedProject {
+  id: number;
+  code: string | null;
+  name: string;
+  check_in_method: AttendanceCheckInMethod;
+  check_in_time: string | null;
+  check_out_time: string | null;
+  has_gps_configured: boolean;
+}
+
+export interface AttendanceTodayResponse {
+  date: string;
+  attendance: Attendance | null;
+  configured_timing: { check_in_time: string | null; check_out_time: string | null } | null;
+  assigned_projects: AttendanceAssignedProject[];
+  permissions: { can_check_in: boolean; can_check_out: boolean };
 }
 
 export interface AttendanceRoster {

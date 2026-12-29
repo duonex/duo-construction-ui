@@ -3,7 +3,7 @@ import { AlertTriangle, CalendarClock, IndianRupee, Pencil, Plus, Undo2 } from '
 import { useAuth } from '@/contexts/AuthContext';
 import { useAction, useApiQuery } from '@/hooks/use-api';
 import { useMasterOptions, useProjectOptions, useToolOptions } from '@/hooks/use-lookups';
-import { hasRole, ROLE } from '@/lib/access';
+import { can } from '@/lib/access';
 import { date, humanize, money, toInputDate } from '@/lib/format';
 import type { ToolRental } from '@/lib/types';
 import { Button, Checkbox, Column, DataTable, FilterBar, IconButton, Input, Modal, PageHeader, Select, StatCard, StatusBadge, TextArea } from '@/components/erp/ui';
@@ -18,7 +18,7 @@ const PERIOD_DAYS: Record<string, number> = { DAY: 1, WEEK: 7, MONTH: 30 };
 
 export default function ToolRentalsPage() {
   const { user } = useAuth();
-  const store = hasRole(user, ROLE.STORE_KEEPER);
+  const store = can(user, 'materials_inventory', 'MANAGE_MATERIALS');
   const [status, setStatus] = useState('ACTIVE');
   const [payment, setPayment] = useState('');
   const [overdue, setOverdue] = useState(false);

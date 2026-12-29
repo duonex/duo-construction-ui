@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useApiQuery } from '@/hooks/use-api';
-import { isAdmin, isClient, roleLabel } from '@/lib/access';
+import { can, isAdmin, isClient, roleLabel } from '@/lib/access';
 import { QUICK_ACTIONS } from '@/lib/nav';
 import { monthName } from '@/components/erp/billing';
 import { date, dateTime, humanize, money, qty, relative } from '@/lib/format';
@@ -394,8 +394,8 @@ export default function DashboardPage() {
           <Card
             title="Today’s attendance"
             actions={
-              <Link to={isAdmin(user) ? '/attendance/company' : '/attendance/my'} className="text-xs text-primary hover:underline">
-                {isAdmin(user) ? (att.unmarked ? 'Mark now' : 'Open register') : 'My attendance'}
+              <Link to={can(user, 'attendance', 'MARK_MANUAL_ATTENDANCE') ? '/attendance/company' : '/attendance/my'} className="text-xs text-primary hover:underline">
+                {can(user, 'attendance', 'MARK_MANUAL_ATTENDANCE') ? (att.unmarked ? 'Mark now' : 'Open register') : 'My attendance'}
               </Link>
             }
           >

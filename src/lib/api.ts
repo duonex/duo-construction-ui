@@ -69,13 +69,18 @@ function messageOf(json: unknown, status: number): string {
 }
 
 async function request<T>(method: string, path: string, body?: unknown, retry = true): Promise<T> {
+  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
   const headers: Record<string, string> = {};
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (body !== undefined && !isFormData) headers['Content-Type'] = 'application/json';
   if (tokens.access) headers.Authorization = `Bearer ${tokens.access}`;
 
   let res: Response;
   try {
-    res = await fetch(`${BASE}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    res = await fetch(`${BASE}${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : isFormData ? body : JSON.stringify(body),
+    });
   } catch {
     throw new ApiError(0, 'Cannot reach the server. Is the API running?');
   }

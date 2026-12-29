@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Pencil, Plus, Trash2, Wrench } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAction, useApiQuery } from '@/hooks/use-api';
-import { hasRole, ROLE } from '@/lib/access';
+import { can } from '@/lib/access';
 import { date, humanize, money } from '@/lib/format';
 import type { Tool, ToolRental } from '@/lib/types';
 import {
@@ -31,7 +31,7 @@ const CONDITION = ['GOOD', 'NEEDS_REPAIR', 'DAMAGED'].map((c) => ({ value: c, la
 
 export default function ToolsPage() {
   const { user } = useAuth();
-  const store = hasRole(user, ROLE.STORE_KEEPER);
+  const store = can(user, 'materials_inventory', 'MANAGE_MATERIALS');
   const [search, setSearch] = useState('');
   const [ownership, setOwnership] = useState('');
   const [editing, setEditing] = useState<Tool | 'new' | null>(null);

@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Check, KeyRound, Monitor, Moon, Palette, Save, SlidersHorizontal, Sun, UserRound } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ArrowRight, Check, KeyRound, Monitor, Moon, Palette, Save, ShieldCheck, SlidersHorizontal, Sun, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAction, useApiQuery } from '@/hooks/use-api';
 import { api } from '@/lib/api';
-import { roleLabel } from '@/lib/access';
+import { isAdmin, roleLabel } from '@/lib/access';
 import {
   applyColorTheme,
   applyTheme,
@@ -18,9 +19,31 @@ import type { UserMaster, UserSettings } from '@/lib/types';
 import { Button, Card, Checkbox, Input, PageHeader, Select, Spinner, TextArea } from '@/components/erp/ui';
 
 export default function SettingsPage() {
+  const { user } = useAuth();
   return (
     <div className="space-y-6 max-w-5xl">
       <PageHeader title="Settings" subtitle="Your profile, password, appearance and preferences" />
+      {isAdmin(user) && (
+        <Card className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-primary/25 bg-primary/[0.03]">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-semibold text-foreground">Roles &amp; Permissions</h3>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Configure module access across Admin, HR, Site Engineer, Employee, and Finance roles and inspect audit logs.
+              </p>
+            </div>
+          </div>
+          <Link
+            to="/settings/roles-permissions"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-95 shrink-0"
+          >
+            Open Matrix <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </Card>
+      )}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Profile />
         <div className="space-y-6">

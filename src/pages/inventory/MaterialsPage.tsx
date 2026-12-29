@@ -3,7 +3,7 @@ import { AlertTriangle, ArrowDownToLine, IndianRupee, Package, Pencil, Plus, Sli
 import { useAuth } from '@/contexts/AuthContext';
 import { useAction, useApiQuery } from '@/hooks/use-api';
 import { useMasterOptions, useProjectOptions } from '@/hooks/use-lookups';
-import { hasRole, ROLE } from '@/lib/access';
+import { can } from '@/lib/access';
 import { date, money, qty, toInputDate } from '@/lib/format';
 import type { Material, MaterialTransaction } from '@/lib/types';
 import {
@@ -27,8 +27,8 @@ import { confirmThen } from '@/components/erp/dialogs';
 
 export default function MaterialsPage() {
   const { user } = useAuth();
-  const store = hasRole(user, ROLE.STORE_KEEPER);
-  const canLedger = hasRole(user, ROLE.STORE_KEEPER, ROLE.ACCOUNTANT);
+  const store = can(user, 'materials_inventory', 'MANAGE_MATERIALS');
+  const canLedger = store || can(user, 'purchases_vendors', 'VIEW') || can(user, 'accounts_finance', 'VIEW');
   const [tab, setTab] = useState<'stock' | 'ledger'>('stock');
   const [search, setSearch] = useState('');
   const [lowOnly, setLowOnly] = useState(false);
@@ -149,7 +149,7 @@ function Ledger({ materials }: { materials: Material[] }) {
   const [projectId, setProjectId] = useState('');
   const q = useApiQuery<MaterialTransaction[]>('/material-transactions', { material_id: materialId, type, payment_status: payment, project_id: projectId });
   const act = useAction(['/material-transactions']);
-  const canPay = hasRole(user, ROLE.ACCOUNTANT);
+  const canPay = can(user, 'purchases_vendors', 'APPROVE_PAYMENT') || can(user, 'accounts_finance', 'APPROVE_PAYMENT');
 
   const cols: Column<MaterialTransaction>[] = [
     { header: 'Date', cell: (t) => date(t.txn_date) },

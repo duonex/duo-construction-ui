@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Settings, LogOut, Menu, X, ChevronDown, ChevronRight, Search, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { Settings, LogOut, Menu, X, ChevronDown, ChevronRight, Search, PanelLeftClose, PanelLeftOpen, ShieldCheck } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { navFor, type NavItem } from '@/lib/nav';
-import { roleLabel } from '@/lib/access';
+import { isAdmin, roleLabel } from '@/lib/access';
 import { CommandPalette } from '@/components/CommandPalette';
 
 const COLLAPSED_KEY = 'nav.collapsedGroups';
@@ -45,7 +45,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     )
     .filter((i) => isActive(i.path))
     .sort((a, b) => b.path.length - a.path.length)[0];
-  const current = activeItem?.label ?? (location.pathname.startsWith('/settings') ? 'Settings' : 'Dashboard');
+  const current =
+    activeItem?.label ??
+    (location.pathname.startsWith('/settings/roles-permissions')
+      ? 'Roles & Permissions'
+      : location.pathname.startsWith('/settings')
+        ? 'Settings'
+        : 'Dashboard');
   const isDetail = activeItem && !activeItem.parent && location.pathname !== activeItem.path;
 
   useEffect(() => {
@@ -72,10 +78,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <div className={`flex items-center justify-between py-5 border-b border-sidebar-border shrink-0 ${rail ? 'px-6 lg:px-4' : 'px-6'}`}>
           <Link to="/" className="flex items-center gap-3 group min-w-0">
             <div className="w-10 h-10 rounded-xl bg-white p-1 flex items-center justify-center shadow-md shadow-black/20 ring-1 ring-sidebar-ring/35 group-hover:scale-105 transition-transform shrink-0 overflow-hidden">
-              <img src="/logo.png" alt="CPR Construction" className="w-full h-full object-contain" />
+              <img src="/logo.png" alt="Construction CRM" className="w-full h-full object-contain" />
             </div>
             <div className={rail ? 'lg:hidden' : ''}>
-              <h1 className="font-bold text-white text-sm group-hover:text-sidebar-ring transition-colors">CPR Construction</h1>
+              <h1 className="font-bold text-white text-sm group-hover:text-sidebar-ring transition-colors">Construction CRM</h1>
               <p className="text-xs text-sidebar-ring/90 font-medium">Enterprise ERP</p>
             </div>
           </Link>
@@ -192,11 +198,22 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             to="/settings"
             title={rail ? 'Settings' : undefined}
             onClick={() => setSidebarOpen(false)}
-            className={`sidebar-nav-item !py-2.5 text-sm ${isActive('/settings') ? 'active' : ''} ${rail ? 'lg:justify-center lg:!px-0' : ''}`}
+            className={`sidebar-nav-item !py-2.5 text-sm ${location.pathname === '/settings' ? 'active' : ''} ${rail ? 'lg:justify-center lg:!px-0' : ''}`}
           >
             <Settings className="w-[18px] h-[18px]" />
             <span className={rail ? 'lg:hidden' : ''}>Settings</span>
           </Link>
+          {isAdmin(user) && (
+            <Link
+              to="/settings/roles-permissions"
+              title={rail ? 'Roles & Permissions' : undefined}
+              onClick={() => setSidebarOpen(false)}
+              className={`sidebar-nav-item !py-2.5 text-sm ${isActive('/settings/roles-permissions') ? 'active' : ''} ${rail ? 'lg:justify-center lg:!px-0' : ''}`}
+            >
+              <ShieldCheck className="w-[18px] h-[18px]" />
+              <span className={rail ? 'lg:hidden' : ''}>Roles &amp; Permissions</span>
+            </Link>
+          )}
           <button
             onClick={logout}
             title={rail ? 'Logout' : undefined}

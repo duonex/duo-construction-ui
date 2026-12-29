@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Building2, CalendarDays, MapPin, Plus, Users } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useApiQuery } from '@/hooks/use-api';
-import { isAdmin } from '@/lib/access';
+import { can, isAdmin } from '@/lib/access';
 import { date, money } from '@/lib/format';
 import type { Project } from '@/lib/types';
 import { Button, Empty, ErrorNote, FilterBar, PageHeader, Progress, SearchBox, Select, Spinner, StatusBadge } from '@/components/erp/ui';
@@ -23,7 +23,7 @@ export default function ProjectsPage() {
         title="Projects"
         subtitle={isAdmin(user) ? 'Every construction site, its client, budget and team' : 'Sites you are working on'}
         actions={
-          isAdmin(user) && (
+          can(user, 'projects', 'CREATE') && (
             <Button icon={Plus} onClick={() => setCreating(true)}>
               New project
             </Button>

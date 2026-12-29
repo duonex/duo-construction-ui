@@ -6,7 +6,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useAction, useApiQuery } from '@/hooks/use-api';
 import { useMasterOptions, useProjectOptions } from '@/hooks/use-lookups';
 import { api } from '@/lib/api';
-import { hasRole, isClient, ROLE } from '@/lib/access';
+import { can, isClient } from '@/lib/access';
 import { date, money, toInputDate } from '@/lib/format';
 import { downloadInvoicePdf } from '@/lib/pdf';
 import type { ExtraWork, Invoice, Quotation } from '@/lib/types';
@@ -33,7 +33,8 @@ const addDays = (d: string, n: number) => {
 
 export default function InvoicesPage() {
   const { user } = useAuth();
-  const manager = hasRole(user, ROLE.ACCOUNTANT);
+  const canCreate = !isClient(user) && can(user, 'accounts_finance', 'CREATE');
+  const manager = canCreate || (!isClient(user) && can(user, 'accounts_finance', 'EDIT'));
   const client = isClient(user);
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState('');
@@ -74,7 +75,7 @@ export default function InvoicesPage() {
         title={client ? 'My invoices' : 'Sales invoices'}
         subtitle={client ? 'Invoices raised for your projects and what is still due.' : 'Bill clients for work done, track receipts and outstanding amounts.'}
         actions={
-          manager && (
+          canCreate && (
             <Button icon={Plus} onClick={() => setForm('new')}>
               New invoice
             </Button>
@@ -106,7 +107,7 @@ export default function InvoicesPage() {
             title="No invoices found"
             hint={manager ? 'Create an invoice, or import items from an approved quotation or extra works.' : undefined}
             action={
-              manager && (
+              canCreate && (
                 <Button icon={Plus} onClick={() => setForm('new')}>
                   New invoice
                 </Button>
@@ -300,7 +301,11 @@ function InvoiceForm({ invoice, onClose, onSaved }: { invoice: Invoice | null; o
 
 function InvoiceDetail({ id, onClose, onEdit }: { id: number; onClose: () => void; onEdit: (inv: Invoice) => void }) {
   const { user } = useAuth();
-  const manager = hasRole(user, ROLE.ACCOUNTANT);
+  const clientUser = isClient(user);
+  const canEdit = !clientUser && can(user, 'accounts_finance', 'EDIT');
+  const canDelete = !clientUser && can(user, 'accounts_finance', 'DELETE');
+  const canApprove = !clientUser && can(user, 'accounts_finance', 'APPROVE');
+  const canPay = !clientUser && can(user, 'accounts_finance', 'APPROVE_PAYMENT');
   const q = useApiQuery<Invoice>(`/invoices/${id}`);
   const act = useAction(['/invoices', '/projects']);
   const [receiving, setReceiving] = useState(false);
@@ -319,41 +324,47 @@ function InvoiceDetail({ id, onClose, onEdit }: { id: number; onClose: () => voi
             <Button variant="outline" icon={FileDown} onClick={() => downloadInvoicePdf(inv)}>
               PDF
             </Button>
-            {manager && inv.status === 'DRAFT' && (
+            {inv.status === 'DRAFT' && (
               <>
-                <Button
-                  variant="ghost"
-                  icon={Trash2}
-                  onClick={() => confirmThen(`Delete draft ${inv.code}?`, () => act.mutate({ method: 'del', path: `/invoices/${inv.id}`, success: 'Draft deleted' }, { onSuccess: onClose }))}
-                >
-                  Delete
-                </Button>
-                <Button
-                  variant="outline"
-                  icon={Pencil}
-                  onClick={() => {
-                    onClose();
-                    onEdit(inv);
-                  }}
-                >
-                  Edit
-                </Button>
-                <Button
-                  icon={Send}
-                  onClick={() =>
-                    confirmThen(
-                      { title: `Issue ${inv.code} for ${money(inv.total_amount)}?`, message: 'Once issued, the client can see it and the amounts can no longer be changed.', confirmLabel: 'Issue invoice' },
-                      () => act.mutate({ method: 'post', path: `/invoices/${inv.id}/issue`, success: 'Invoice issued' }),
-                    )
-                  }
-                >
-                  Issue
-                </Button>
+                {canDelete && (
+                  <Button
+                    variant="ghost"
+                    icon={Trash2}
+                    onClick={() => confirmThen(`Delete draft ${inv.code}?`, () => act.mutate({ method: 'del', path: `/invoices/${inv.id}`, success: 'Draft deleted' }, { onSuccess: onClose }))}
+                  >
+                    Delete
+                  </Button>
+                )}
+                {canEdit && (
+                  <Button
+                    variant="outline"
+                    icon={Pencil}
+                    onClick={() => {
+                      onClose();
+                      onEdit(inv);
+                    }}
+                  >
+                    Edit
+                  </Button>
+                )}
+                {canApprove && (
+                  <Button
+                    icon={Send}
+                    onClick={() =>
+                      confirmThen(
+                        { title: `Issue ${inv.code} for ${money(inv.total_amount)}?`, message: 'Once issued, the client can see it and the amounts can no longer be changed.', confirmLabel: 'Issue invoice' },
+                        () => act.mutate({ method: 'post', path: `/invoices/${inv.id}/issue`, success: 'Invoice issued' }),
+                      )
+                    }
+                  >
+                    Issue
+                  </Button>
+                )}
               </>
             )}
-            {manager && inv.status === 'ISSUED' && (
+            {inv.status === 'ISSUED' && (
               <>
-                {!inv.payments?.length && (
+                {canApprove && !inv.payments?.length && (
                   <Button
                     variant="ghost"
                     icon={Ban}
@@ -366,10 +377,12 @@ function InvoiceDetail({ id, onClose, onEdit }: { id: number; onClose: () => voi
                     Cancel invoice
                   </Button>
                 )}
-                <Button variant="outline" icon={Pencil} onClick={() => setFollowUp(true)}>
-                  Due date & notes
-                </Button>
-                {inv.balance > 0 && (
+                {canEdit && (
+                  <Button variant="outline" icon={Pencil} onClick={() => setFollowUp(true)}>
+                    Due date & notes
+                  </Button>
+                )}
+                {canPay && inv.balance > 0 && (
                   <Button variant="success" icon={Wallet} onClick={() => setReceiving(true)}>
                     Record receipt
                   </Button>

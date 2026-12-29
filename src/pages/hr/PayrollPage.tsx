@@ -3,7 +3,7 @@ import { toast } from 'sonner';
 import { BadgeCheck, Calculator, Download, FileDown, Info, RotateCcw, Trash2, Wallet } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAction, useApiQuery } from '@/hooks/use-api';
-import { hasRole, ROLE } from '@/lib/access';
+import { can } from '@/lib/access';
 import { date, money, toInputDate } from '@/lib/format';
 import { downloadPayslipPdf } from '@/lib/pdf';
 import type { Payslip, PayrollSummary } from '@/lib/types';
@@ -15,10 +15,14 @@ const per = (t: string) => ({ DAY: 'day', WEEK: 'week', MONTH: 'month' })[t] ?? 
 
 export default function PayrollPage() {
   const { user } = useAuth();
-  return hasRole(user, ROLE.ACCOUNTANT) ? <PayrollAdmin /> : <MyPayslips />;
+  return can(user, 'payroll', 'MANAGE_SALARY') ? <PayrollAdmin /> : <MyPayslips />;
 }
 
 function PayrollAdmin() {
+  const { user } = useAuth();
+  const canGenerate = can(user, 'payroll', 'CREATE');
+  const canApprove = can(user, 'payroll', 'APPROVE');
+  const canPay = can(user, 'payroll', 'MANAGE_SALARY');
   const now = new Date();
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [year, setYear] = useState(now.getFullYear());
@@ -57,23 +61,25 @@ function PayrollAdmin() {
         subtitle="Generate payslips from attendance, adjust, approve and record salary payments."
         actions={
           <>
-            <Button
-              icon={Calculator}
-              loading={act.isPending && act.variables?.path === '/payroll/generate'}
-              onClick={() =>
-                confirmThen(
-                  {
-                    title: `Calculate payroll for ${monthName(month, year)}?`,
-                    message: 'Creates payslips for every active employee with a salary rate. Draft payslips are recalculated from the latest attendance; approved and paid ones are left untouched.',
-                    confirmLabel: 'Calculate',
-                  },
-                  generate,
-                )
-              }
-            >
-              {s?.payslips ? 'Recalculate drafts' : 'Generate payroll'}
-            </Button>
-            {drafts > 0 && (
+            {canGenerate && (
+              <Button
+                icon={Calculator}
+                loading={act.isPending && act.variables?.path === '/payroll/generate'}
+                onClick={() =>
+                  confirmThen(
+                    {
+                      title: `Calculate payroll for ${monthName(month, year)}?`,
+                      message: 'Creates payslips for every active employee with a salary rate. Draft payslips are recalculated from the latest attendance; approved and paid ones are left untouched.',
+                      confirmLabel: 'Calculate',
+                    },
+                    generate,
+                  )
+                }
+              >
+                {s?.payslips ? 'Recalculate drafts' : 'Generate payroll'}
+              </Button>
+            )}
+            {canApprove && drafts > 0 && (
               <Button
                 variant="outline"
                 icon={BadgeCheck}
@@ -86,7 +92,7 @@ function PayrollAdmin() {
                 Approve all ({drafts})
               </Button>
             )}
-            {approved > 0 && (
+            {canPay && approved > 0 && (
               <Button variant="success" icon={Wallet} onClick={() => setPayAll(true)}>
                 Pay all approved ({approved})
               </Button>
@@ -213,7 +219,10 @@ function PayrollAdmin() {
 
 function PayslipModal({ id, onClose }: { id: number; onClose: () => void }) {
   const { user } = useAuth();
-  const manager = hasRole(user, ROLE.ACCOUNTANT);
+  const canEdit = can(user, 'payroll', 'EDIT');
+  const canDelete = can(user, 'payroll', 'DELETE');
+  const canApprove = can(user, 'payroll', 'APPROVE');
+  const canPay = can(user, 'payroll', 'MANAGE_SALARY');
   const q = useApiQuery<Payslip>(`/payslips/${id}`);
   const act = useAction(['/payslips', '/payroll', '/salary-advances']);
   const [edit, setEdit] = useState<{ allowances: string; deductions: string; advance_recovery: string; notes: string } | null>(null);
@@ -237,24 +246,30 @@ function PayslipModal({ id, onClose }: { id: number; onClose: () => void }) {
             <Button variant="outline" icon={FileDown} onClick={() => downloadPayslipPdf(p)}>
               PDF
             </Button>
-            {manager && p.status === 'DRAFT' && !edit && (
+            {p.status === 'DRAFT' && !edit && (
               <>
-                <Button
-                  variant="ghost"
-                  icon={Trash2}
-                  onClick={() => confirmThen('Delete this draft payslip?', () => act.mutate({ method: 'del', path: `/payslips/${p.id}`, success: 'Payslip deleted' }, { onSuccess: onClose }))}
-                >
-                  Delete
-                </Button>
-                <Button variant="outline" onClick={startEdit}>
-                  Adjust
-                </Button>
-                <Button icon={BadgeCheck} loading={act.isPending} onClick={() => act.mutate({ method: 'post', path: `/payslips/${p.id}/approve`, success: 'Payslip approved' })}>
-                  Approve
-                </Button>
+                {canDelete && (
+                  <Button
+                    variant="ghost"
+                    icon={Trash2}
+                    onClick={() => confirmThen('Delete this draft payslip?', () => act.mutate({ method: 'del', path: `/payslips/${p.id}`, success: 'Payslip deleted' }, { onSuccess: onClose }))}
+                  >
+                    Delete
+                  </Button>
+                )}
+                {canEdit && (
+                  <Button variant="outline" onClick={startEdit}>
+                    Adjust
+                  </Button>
+                )}
+                {canApprove && (
+                  <Button icon={BadgeCheck} loading={act.isPending} onClick={() => act.mutate({ method: 'post', path: `/payslips/${p.id}/approve`, success: 'Payslip approved' })}>
+                    Approve
+                  </Button>
+                )}
               </>
             )}
-            {manager && edit && (
+            {canEdit && edit && (
               <>
                 <Button variant="outline" onClick={() => setEdit(null)}>
                   Cancel
@@ -278,14 +293,18 @@ function PayslipModal({ id, onClose }: { id: number; onClose: () => void }) {
                 </Button>
               </>
             )}
-            {manager && p.status === 'APPROVED' && (
+            {p.status === 'APPROVED' && (
               <>
-                <Button variant="outline" icon={RotateCcw} onClick={() => act.mutate({ method: 'post', path: `/payslips/${p.id}/revert`, success: 'Moved back to draft' })}>
-                  Back to draft
-                </Button>
-                <Button variant="success" icon={Wallet} onClick={() => setPaying(true)}>
-                  Pay {money(p.net_amount)}
-                </Button>
+                {canEdit && (
+                  <Button variant="outline" icon={RotateCcw} onClick={() => act.mutate({ method: 'post', path: `/payslips/${p.id}/revert`, success: 'Moved back to draft' })}>
+                    Back to draft
+                  </Button>
+                )}
+                {canPay && (
+                  <Button variant="success" icon={Wallet} onClick={() => setPaying(true)}>
+                    Pay {money(p.net_amount)}
+                  </Button>
+                )}
               </>
             )}
           </>

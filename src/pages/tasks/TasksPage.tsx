@@ -19,7 +19,7 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import { useAction, useApiQuery } from '@/hooks/use-api';
 import { useMasterOptions, useProjectOptions } from '@/hooks/use-lookups';
-import { isAdmin } from '@/lib/access';
+import { can, isAdmin } from '@/lib/access';
 import { dateTime, humanize, relative, toInputDate, toInputDateTime } from '@/lib/format';
 import type { Task, TaskSummary } from '@/lib/types';
 import {
@@ -49,6 +49,7 @@ const WORKABLE = ['ASSIGNED', 'IN_PROGRESS', 'REOPENED'];
 export default function TasksPage() {
   const { user } = useAuth();
   const admin = isAdmin(user);
+  const canCreateTask = can(user, 'tasks_site_reports', 'CREATE');
   const [params, setParams] = useSearchParams();
   const [projectId, setProjectId] = useState('');
   const [status, setStatus] = useState('');
@@ -59,7 +60,7 @@ export default function TasksPage() {
   const openId = params.get('open');
 
   const projects = useProjectOptions();
-  const engineers = useMasterOptions('EMPLOYEE', {}, admin);
+  const engineers = useMasterOptions('EMPLOYEE', {}, canCreateTask && can(user, 'employees', 'VIEW'));
   const summary = useApiQuery<TaskSummary>('/tasks/summary', { project_id: projectId });
   const { data, isLoading, error } = useApiQuery<Task[]>('/tasks', { project_id: projectId, status, priority, assigned_to: assignee, overdue });
 
@@ -77,7 +78,7 @@ export default function TasksPage() {
         </div>
       ),
     },
-    ...(admin ? [{ header: 'Assigned to', cell: (t: Task) => t.assignee.name }] : []),
+    ...(canCreateTask ? [{ header: 'Assigned to', cell: (t: Task) => t.assignee.name }] : []),
     { header: 'Priority', cell: (t) => <StatusBadge status={t.priority} /> },
     {
       header: 'ETA',
@@ -108,9 +109,9 @@ export default function TasksPage() {
     <div className="space-y-6">
       <PageHeader
         title="Site Tasks"
-        subtitle={admin ? 'Assign work to each site with an ETA and review what engineers report back' : 'Tasks assigned to you — start, update progress and submit for review'}
+        subtitle={canCreateTask ? 'Assign work to each site with an ETA and review what engineers report back' : 'Tasks assigned to you — start, update progress and submit for review'}
         actions={
-          admin && (
+          canCreateTask && (
             <Button icon={Plus} onClick={() => setEditing('new')}>
               Assign task
             </Button>
@@ -160,6 +161,9 @@ export default function TasksPage() {
 function TaskDetail({ id, onClose, onEdit }: { id: number; onClose: () => void; onEdit: (t: Task) => void }) {
   const { user } = useAuth();
   const admin = isAdmin(user);
+  const canEditTask = can(user, 'tasks_site_reports', 'EDIT');
+  const canDeleteTask = can(user, 'tasks_site_reports', 'DELETE');
+  const canApproveTask = can(user, 'tasks_site_reports', 'APPROVE');
   const { data: t, isLoading, error } = useApiQuery<Task>(`/tasks/${id}`);
   const act = useAction(['/tasks', '/projects']);
   const [panel, setPanel] = useState<'progress' | 'submit' | 'reopen' | 'comment' | null>(null);
@@ -173,7 +177,7 @@ function TaskDetail({ id, onClose, onEdit }: { id: number; onClose: () => void; 
   }, [t]);
 
   const isAssignee = t?.assigned_to === user?.id;
-  const canWork = !!t && (isAssignee || admin) && WORKABLE.includes(t.status);
+  const canWork = !!t && (isAssignee || admin) && WORKABLE.includes(t.status) && canEditTask;
   const go = (path: string, body: unknown, success: string) =>
     act.mutate(
       { method: 'post', path: `/tasks/${id}/${path}`, body, success },
@@ -189,12 +193,12 @@ function TaskDetail({ id, onClose, onEdit }: { id: number; onClose: () => void; 
 
   const footer = t && (
     <>
-      {admin && t.status !== 'COMPLETED' && t.status !== 'CANCELLED' && (
+      {canEditTask && (admin || can(user, 'tasks_site_reports', 'CREATE')) && t.status !== 'COMPLETED' && t.status !== 'CANCELLED' && (
         <Button variant="outline" icon={Pencil} onClick={() => (onClose(), onEdit(t))}>
           Edit
         </Button>
       )}
-      {admin && (
+      {canDeleteTask && (
         <Button
           variant="ghost"
           icon={Trash2}
@@ -221,12 +225,12 @@ function TaskDetail({ id, onClose, onEdit }: { id: number; onClose: () => void; 
           </Button>
         </>
       )}
-      {admin && (t.status === 'SUBMITTED' || t.status === 'COMPLETED') && (
+      {canApproveTask && (t.status === 'SUBMITTED' || t.status === 'COMPLETED') && (
         <Button variant="outline" icon={RotateCcw} onClick={() => (setEta(toInputDateTime(t.eta)), setPanel('reopen'))}>
           Reopen
         </Button>
       )}
-      {admin && t.status === 'SUBMITTED' && (
+      {canApproveTask && t.status === 'SUBMITTED' && (
         <Button variant="success" icon={ThumbsUp} loading={act.isPending} onClick={() => go('approve', { review_note: text || null }, 'Task approved')}>
           Approve
         </Button>

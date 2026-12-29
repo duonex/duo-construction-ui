@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { Lock, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Lock, Pencil, ShieldCheck } from 'lucide-react';
 import { useAction } from '@/hooks/use-api';
 import { useRoles } from '@/hooks/use-lookups';
 import type { Role } from '@/lib/types';
 import { Button, Column, DataTable, IconButton, Input, Modal, PageHeader, TextArea } from '@/components/erp/ui';
-import { confirmThen } from '@/components/erp/dialogs';
 
 export default function RolesPage() {
   const { rows, isLoading, error } = useRoles();
@@ -29,14 +29,7 @@ export default function RolesPage() {
       className: 'text-right',
       cell: (r) => (
         <div className="flex justify-end gap-1">
-          <IconButton icon={Pencil} title="Edit" onClick={() => setEditing(r)} />
-          <IconButton
-            icon={Trash2}
-            danger
-            title={r.is_system ? 'System roles cannot be deleted' : (r._count?.users ?? 0) > 0 ? 'Role is in use' : 'Delete'}
-            disabled={r.is_system || (r._count?.users ?? 0) > 0}
-            onClick={() => confirmThen(`Delete role ${r.name}?`, () => act.mutate({ method: 'del', path: `/roles/${r.id}`, success: 'Role deleted' }))}
-          />
+          <IconButton icon={Pencil} title="Edit name / description" onClick={() => setEditing(r)} />
         </div>
       ),
     },
@@ -46,11 +39,15 @@ export default function RolesPage() {
     <div className="space-y-6">
       <PageHeader
         title="Roles"
-        subtitle="Employees can hold several roles. System roles drive permissions; custom roles are labels you can assign and filter by."
+        subtitle="The five application roles drive access permissions across every Construction CRM module."
         actions={
-          <Button icon={Plus} onClick={() => setEditing('new')}>
-            New role
-          </Button>
+          <Link
+            to="/settings/roles-permissions"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-sm font-medium hover:opacity-95"
+          >
+            <ShieldCheck className="w-4 h-4" />
+            Configure Permissions
+          </Link>
         }
       />
       <DataTable columns={columns} rows={rows} loading={isLoading} error={error} />

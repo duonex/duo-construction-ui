@@ -4,7 +4,7 @@ import { HandCoins, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAction, useApiQuery } from '@/hooks/use-api';
 import { useMasterOptions } from '@/hooks/use-lookups';
-import { hasRole, ROLE } from '@/lib/access';
+import { can } from '@/lib/access';
 import { date, money, toInputDate } from '@/lib/format';
 import type { SalaryAdvance } from '@/lib/types';
 import { Button, DataTable, Empty, FilterBar, IconButton, Input, Modal, PageHeader, Select, StatCard, TextArea } from '@/components/erp/ui';
@@ -13,7 +13,10 @@ import { confirmThen } from '@/components/erp/dialogs';
 
 export default function AdvancesPage() {
   const { user } = useAuth();
-  const manager = hasRole(user, ROLE.ACCOUNTANT);
+  const canCreate = can(user, 'salary_advances', 'CREATE');
+  const canEdit = can(user, 'salary_advances', 'EDIT');
+  const canDelete = can(user, 'salary_advances', 'DELETE');
+  const manager = canCreate || canEdit || can(user, 'salary_advances', 'APPROVE_PAYMENT');
   const [params, setParams] = useSearchParams();
   const [employee, setEmployee] = useState('');
   const [openOnly, setOpenOnly] = useState('open');
@@ -40,7 +43,7 @@ export default function AdvancesPage() {
         title={manager ? 'Salary advances' : 'My advances'}
         subtitle="Money paid ahead of salary. Recover it from payslips through Payroll → Adjust."
         actions={
-          manager && (
+          canCreate && (
             <Button icon={Plus} onClick={() => setEditing('new')}>
               Give advance
             </Button>
@@ -73,7 +76,7 @@ export default function AdvancesPage() {
             title="No advances"
             hint={openOnly === 'open' ? 'Nothing is outstanding.' : undefined}
             action={
-              manager && (
+              canCreate && (
                 <Button icon={Plus} onClick={() => setEditing('new')}>
                   Give advance
                 </Button>
@@ -110,13 +113,13 @@ export default function AdvancesPage() {
             ),
           },
           { header: 'Balance', className: 'text-right', sort: (a) => a.balance, cell: (a) => <b className={a.balance > 0 ? 'text-destructive' : 'text-emerald-600'}>{a.balance > 0 ? money(a.balance) : 'Settled'}</b> },
-          ...(manager
+          ...(canEdit || canDelete
             ? [
                 {
                   header: '',
                   cell: (a: SalaryAdvance) => (
                     <div className="flex justify-end">
-                      <IconButton icon={Pencil} title="Edit" onClick={() => setEditing(a)} />
+                      {canEdit && <IconButton icon={Pencil} title="Edit" onClick={() => setEditing(a)} />}
                       <IconButton
                         icon={Trash2}
                         title={Number(a.recovered_amount) > 0 ? 'Partly recovered — cannot delete' : 'Delete'}

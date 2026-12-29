@@ -4,7 +4,7 @@ import { Ban, Check, PackageCheck, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext';
 import { useAction, useApiQuery } from '@/hooks/use-api';
 import { useMaterialOptions, useProjectOptions } from '@/hooks/use-lookups';
-import { hasRole, isAdmin, ROLE, SITE_ROLES } from '@/lib/access';
+import { can, isAdmin } from '@/lib/access';
 import { date, dateTime, humanize, qty, toInputDate } from '@/lib/format';
 import type { MaterialRequest } from '@/lib/types';
 import {
@@ -40,7 +40,7 @@ export default function MaterialRequestsPage() {
   const [editing, setEditing] = useState<MaterialRequest | 'new' | null>(null);
   const projects = useProjectOptions();
   const { data, isLoading, error } = useApiQuery<MaterialRequest[]>('/material-requests', { project_id: projectId, status, mine });
-  const canRaise = hasRole(user, ...SITE_ROLES, ROLE.STORE_KEEPER);
+  const canRaise = can(user, 'materials_inventory', 'CREATE');
 
   const cols: Column<MaterialRequest>[] = [
     {
@@ -92,6 +92,9 @@ function RequestDetail({ id, onClose, onEdit }: { id: number; onClose: () => voi
   const [approved, setApproved] = useState<Record<number, string>>({});
   const [remarks, setRemarks] = useState('');
   const admin = isAdmin(user);
+  const canEditReq = can(user, 'materials_inventory', 'EDIT');
+  const canApproveReq = can(user, 'materials_inventory', 'APPROVE');
+  const canIssueReq = can(user, 'materials_inventory', 'MANAGE_MATERIALS');
   const own = r?.requested_by === user?.id;
 
   useEffect(() => {
@@ -100,12 +103,12 @@ function RequestDetail({ id, onClose, onEdit }: { id: number; onClose: () => voi
 
   const footer = r && (
     <>
-      {r.status === 'PENDING' && (own || admin) && (
+      {r.status === 'PENDING' && canEditReq && (own || admin) && (
         <Button variant="outline" icon={Pencil} onClick={() => (onClose(), onEdit(r))}>
           Edit
         </Button>
       )}
-      {(r.status === 'PENDING' || r.status === 'APPROVED') && (own || admin) && (
+      {(r.status === 'PENDING' || r.status === 'APPROVED') && canEditReq && (own || admin) && (
         <Button
           variant="ghost"
           icon={Ban}
@@ -114,7 +117,7 @@ function RequestDetail({ id, onClose, onEdit }: { id: number; onClose: () => voi
           Cancel request
         </Button>
       )}
-      {admin && r.status === 'PENDING' && (
+      {canApproveReq && r.status === 'PENDING' && (
         <>
           <Button
             variant="outline"
@@ -142,7 +145,7 @@ function RequestDetail({ id, onClose, onEdit }: { id: number; onClose: () => voi
           </Button>
         </>
       )}
-      {hasRole(user, ROLE.STORE_KEEPER) && r.status === 'APPROVED' && (
+      {canIssueReq && r.status === 'APPROVED' && (
         <Button icon={PackageCheck} loading={act.isPending} onClick={() => act.mutate({ method: 'post', path: `/material-requests/${id}/issue`, success: 'Materials issued — stock updated' })}>
           Issue materials
         </Button>

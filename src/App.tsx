@@ -12,6 +12,7 @@ import DashboardLayout from '@/components/DashboardLayout';
 import LoginPage from '@/pages/LoginPage';
 const DashboardPage = lazy(() => import('@/pages/DashboardPage'));
 const SettingsPage = lazy(() => import('@/pages/SettingsPage'));
+const RolesPermissionsPage = lazy(() => import('@/pages/settings/RolesPermissionsPage'));
 const NotFound = lazy(() => import('@/pages/NotFound'));
 const MastersPage = lazy(() => import('@/pages/masters/MastersPage'));
 const RolesPage = lazy(() => import('@/pages/masters/RolesPage'));
@@ -111,6 +112,7 @@ const routes: [string, JSX.Element][] = [
   ['/purchases', <PurchasesPage />],
   ['/invoices', <InvoicesPage />],
   ['/settings', <SettingsPage />],
+  ['/settings/roles-permissions', <RolesPermissionsPage />],
 ];
 
 function AppRoutes() {

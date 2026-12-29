@@ -4,7 +4,7 @@ import { AlertTriangle, Ban, Check, PackageCheck, Pencil, Plus, Trash2, Undo2, X
 import { useAuth } from '@/contexts/AuthContext';
 import { useAction, useApiQuery } from '@/hooks/use-api';
 import { useProjectOptions, useToolOptions } from '@/hooks/use-lookups';
-import { hasRole, isAdmin, ROLE, SITE_ROLES } from '@/lib/access';
+import { can, isAdmin } from '@/lib/access';
 import { date, dateTime, humanize, toInputDate } from '@/lib/format';
 import type { ToolRequest } from '@/lib/types';
 import {
@@ -40,7 +40,7 @@ export default function ToolRequestsPage() {
   const [editing, setEditing] = useState<ToolRequest | 'new' | null>(null);
   const projects = useProjectOptions();
   const { data, isLoading, error } = useApiQuery<ToolRequest[]>('/tool-requests', { project_id: projectId, status, mine, overdue });
-  const canRaise = hasRole(user, ...SITE_ROLES, ROLE.STORE_KEEPER);
+  const canRaise = can(user, 'materials_inventory', 'CREATE');
 
   const cols: Column<ToolRequest>[] = [
     {
@@ -101,6 +101,10 @@ function ToolRequestDetail({ id, onClose, onEdit }: { id: number; onClose: () =>
   const [qtys, setQtys] = useState<Record<number, string>>({});
   const [remarks, setRemarks] = useState('');
   const admin = isAdmin(user);
+  const canEditReq = can(user, 'materials_inventory', 'EDIT');
+  const canApproveReq = can(user, 'materials_inventory', 'APPROVE');
+  const canIssueReq = can(user, 'materials_inventory', 'MANAGE_MATERIALS');
+  const canReturnReq = canRaise || canIssueReq;
   const own = r?.requested_by === user?.id;
   const out = r && (r.status === 'ISSUED' || r.status === 'PARTIALLY_RETURNED');
 
@@ -112,17 +116,17 @@ function ToolRequestDetail({ id, onClose, onEdit }: { id: number; onClose: () =>
 
   const footer = r && (
     <>
-      {r.status === 'PENDING' && (own || admin) && (
+      {r.status === 'PENDING' && canEditReq && (own || admin) && (
         <Button variant="outline" icon={Pencil} onClick={() => (onClose(), onEdit(r))}>
           Edit
         </Button>
       )}
-      {(r.status === 'PENDING' || r.status === 'APPROVED') && (own || admin) && (
+      {(r.status === 'PENDING' || r.status === 'APPROVED') && canEditReq && (own || admin) && (
         <Button variant="ghost" icon={Ban} onClick={() => confirmThen('Cancel this request?', () => act.mutate({ method: 'post', path: `/tool-requests/${id}/cancel`, success: 'Request cancelled' }))}>
           Cancel request
         </Button>
       )}
-      {admin && r.status === 'PENDING' && (
+      {canApproveReq && r.status === 'PENDING' && (
         <>
           <Button
             variant="outline"
@@ -149,12 +153,12 @@ function ToolRequestDetail({ id, onClose, onEdit }: { id: number; onClose: () =>
           </Button>
         </>
       )}
-      {hasRole(user, ROLE.STORE_KEEPER) && r.status === 'APPROVED' && (
+      {canIssueReq && r.status === 'APPROVED' && (
         <Button icon={PackageCheck} loading={act.isPending} onClick={() => act.mutate({ method: 'post', path: `/tool-requests/${id}/issue`, success: 'Tools released to site' })}>
           Release to site
         </Button>
       )}
-      {out && hasRole(user, ROLE.STORE_KEEPER, ...SITE_ROLES) && (
+      {out && canReturnReq && (
         <Button
           icon={Undo2}
           loading={act.isPending}

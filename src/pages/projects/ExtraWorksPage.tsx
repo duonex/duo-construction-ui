@@ -4,7 +4,7 @@ import { Check, CheckCheck, CheckCircle2, Clock, IndianRupee, Pencil, Plus, Tras
 import { useAuth } from '@/contexts/AuthContext';
 import { useAction, useApiQuery } from '@/hooks/use-api';
 import { useProjectOptions } from '@/hooks/use-lookups';
-import { hasRole, isAdmin, isClient, ROLE, SITE_ROLES } from '@/lib/access';
+import { can, isAdmin, isClient } from '@/lib/access';
 import { date, money, toInputDate } from '@/lib/format';
 import type { ExtraWork } from '@/lib/types';
 import { Button, Column, DataTable, FilterBar, IconButton, Input, Modal, PageHeader, Select, StatCard, StatusBadge, TextArea } from '@/components/erp/ui';
@@ -22,9 +22,17 @@ export default function ExtraWorksPage() {
   const { data, isLoading, error } = useApiQuery<ExtraWork[]>('/extra-works', { project_id: projectId, status });
   const act = useAction(['/extra-works', '/projects']);
 
-  const canRaise = hasRole(user, ROLE.ACCOUNTANT, ...SITE_ROLES) || isClient(user);
-  const canDecide = (w: ExtraWork) => hasRole(user, ROLE.ACCOUNTANT) || (isClient(user) && w.project.client_id === user?.id);
-  const canEdit = (w: ExtraWork) => w.status === 'PENDING' && (isAdmin(user) || w.created_by === user?.id);
+  const canRaise = isClient(user) || can(user, 'boq_estimation', 'CREATE');
+  const canDecide = (w: ExtraWork) =>
+    (!isClient(user) && can(user, 'boq_estimation', 'APPROVE')) ||
+    (isClient(user) && w.project.client_id === user?.id);
+  const canEdit = (w: ExtraWork) =>
+    w.status === 'PENDING' &&
+    (isAdmin(user) || (w.created_by === user?.id && (isClient(user) || can(user, 'boq_estimation', 'EDIT'))));
+  const canDelete = (w: ExtraWork) =>
+    w.status === 'PENDING' &&
+    (isAdmin(user) || (w.created_by === user?.id && (isClient(user) || can(user, 'boq_estimation', 'DELETE'))));
+  const canComplete = !isClient(user) && (can(user, 'tasks_site_reports', 'EDIT') || can(user, 'boq_estimation', 'EDIT'));
 
   const sum = (s: string) => (data ?? []).filter((w) => w.status === s).reduce((a, w) => a + Number(w.amount), 0);
 
@@ -85,7 +93,7 @@ export default function ExtraWorksPage() {
               <IconButton icon={X} title="Reject" danger onClick={() => decide(w, 'reject')} />
             </>
           )}
-          {w.status === 'APPROVED' && hasRole(user, ...SITE_ROLES) && (
+          {w.status === 'APPROVED' && canComplete && (
             <Button
               size="sm"
               variant="outline"
@@ -95,15 +103,17 @@ export default function ExtraWorksPage() {
               Complete
             </Button>
           )}
-          {canEdit(w) && (
+          {(canEdit(w) || canDelete(w)) && (
             <>
-              <IconButton icon={Pencil} title="Edit" onClick={() => setEditing(w)} />
-              <IconButton
-                icon={Trash2}
-                title="Delete"
-                danger
-                onClick={() => confirmThen('Delete this extra work request?', () => act.mutate({ method: 'del', path: `/extra-works/${w.id}`, success: 'Deleted' }))}
-              />
+              {canEdit(w) && <IconButton icon={Pencil} title="Edit" onClick={() => setEditing(w)} />}
+              {canDelete(w) && (
+                <IconButton
+                  icon={Trash2}
+                  title="Delete"
+                  danger
+                  onClick={() => confirmThen('Delete this extra work request?', () => act.mutate({ method: 'del', path: `/extra-works/${w.id}`, success: 'Deleted' }))}
+                />
+              )}
             </>
           )}
         </div>

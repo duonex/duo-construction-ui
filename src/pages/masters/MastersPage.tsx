@@ -4,9 +4,9 @@ import { Pencil, Plus, Power, Trash2, KeyRound } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAction, useApiQuery } from '@/hooks/use-api';
 import { useRoles } from '@/hooks/use-lookups';
-import { isAdmin } from '@/lib/access';
+import { can, isAdmin } from '@/lib/access';
 import { date, money, nullify, toInputDate } from '@/lib/format';
-import type { MasterType, UserMaster } from '@/lib/types';
+import type { MasterType, RbacModuleKey, UserMaster } from '@/lib/types';
 import {
   Button,
   Checkbox,
@@ -51,6 +51,11 @@ export default function MastersPage() {
 
   if (!cfg) return <Navigate to="/" replace />;
   const t = cfg.type;
+  const rbacModule: RbacModuleKey = t === 'EMPLOYEE' ? 'employees' : t === 'CLIENT' ? 'projects' : 'purchases_vendors';
+  const canCreate = can(user, rbacModule, 'CREATE');
+  const canEdit = can(user, rbacModule, 'EDIT');
+  const canDelete = can(user, rbacModule, 'DELETE');
+  const hasRowActions = canEdit || canDelete;
 
   const columns: Column<UserMaster>[] = [
     {
@@ -118,36 +123,40 @@ export default function MastersPage() {
       cell: (m) => (t === 'CLIENT' ? m._count?.client_projects : m._count?.project_memberships) ?? 0,
     },
     { header: 'Status', cell: (m) => <StatusBadge status={m.is_active ? 'ACTIVE' : 'INACTIVE'} /> },
-    ...(admin
+    ...(hasRowActions
       ? [
           {
             header: '',
             className: 'text-right whitespace-nowrap',
             cell: (m: UserMaster) => (
               <div className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-                <IconButton icon={Pencil} title="Edit" onClick={() => setEditing(m)} />
-                <IconButton
-                  icon={Power}
-                  title={m.is_active ? 'Deactivate' : 'Activate'}
-                  disabled={m.id === user?.id}
-                  onClick={() =>
-                    act.mutate({
-                      method: 'patch',
-                      path: `/user-masters/${m.id}/status`,
-                      body: { is_active: !m.is_active },
-                      success: m.is_active ? `${m.name} deactivated` : `${m.name} activated`,
-                    })
-                  }
-                />
-                <IconButton
-                  icon={Trash2}
-                  title="Delete"
-                  danger
-                  disabled={m.id === user?.id}
-                  onClick={() =>
-                    confirmThen(`Delete ${m.name}? Their history is kept but they will disappear from lists.`, () => act.mutate({ method: 'del', path: `/user-masters/${m.id}`, success: 'Deleted' }))
-                  }
-                />
+                {canEdit && <IconButton icon={Pencil} title="Edit" onClick={() => setEditing(m)} />}
+                {canEdit && (
+                  <IconButton
+                    icon={Power}
+                    title={m.is_active ? 'Deactivate' : 'Activate'}
+                    disabled={m.id === user?.id}
+                    onClick={() =>
+                      act.mutate({
+                        method: 'patch',
+                        path: `/user-masters/${m.id}/status`,
+                        body: { is_active: !m.is_active },
+                        success: m.is_active ? `${m.name} deactivated` : `${m.name} activated`,
+                      })
+                    }
+                  />
+                )}
+                {canDelete && (
+                  <IconButton
+                    icon={Trash2}
+                    title="Delete"
+                    danger
+                    disabled={m.id === user?.id}
+                    onClick={() =>
+                      confirmThen(`Delete ${m.name}? Their history is kept but they will disappear from lists.`, () => act.mutate({ method: 'del', path: `/user-masters/${m.id}`, success: 'Deleted' }))
+                    }
+                  />
+                )}
               </div>
             ),
           },
@@ -161,7 +170,7 @@ export default function MastersPage() {
         title={cfg.title}
         subtitle={cfg.subtitle}
         actions={
-          admin && (
+          canCreate && (
             <Button icon={Plus} onClick={() => setEditing('new')}>
               Add {cfg.singular}
             </Button>
@@ -193,13 +202,14 @@ export default function MastersPage() {
         rows={data}
         loading={isLoading}
         error={error}
-        onRowClick={admin ? (m) => setEditing(m) : undefined}
+        onRowClick={canEdit ? (m) => setEditing(m) : undefined}
       />
       {editing && (
         <MasterForm
           type={t}
           singular={cfg.singular}
           master={editing === 'new' ? null : editing}
+          canAssignRoles={admin}
           onClose={() => setEditing(null)}
         />
       )}
@@ -207,7 +217,7 @@ export default function MastersPage() {
   );
 }
 
-function MasterForm({ type, singular, master, onClose }: { type: MasterType; singular: string; master: UserMaster | null; onClose: () => void }) {
+function MasterForm({ type, singular, master, canAssignRoles, onClose }: { type: MasterType; singular: string; master: UserMaster | null; canAssignRoles: boolean; onClose: () => void }) {
   const canLoginType = type === 'CLIENT' || type === 'EMPLOYEE';
   const roles = useRoles(type === 'EMPLOYEE');
   const act = useAction(['/user-masters', '/roles', '/projects']);
@@ -237,7 +247,7 @@ function MasterForm({ type, singular, master, onClose }: { type: MasterType; sin
     can_login: master?.can_login ?? false,
     username: master?.username ?? '',
     password: '',
-    roles: master?.role_codes ?? ([] as string[]),
+    roles: master?.role_codes?.[0] ? [master.role_codes[0]] : ([] as string[]),
   }));
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
     setF((p) => ({ ...p, [k]: e.target.value }));
@@ -250,7 +260,7 @@ function MasterForm({ type, singular, master, onClose }: { type: MasterType; sin
       master_type: type,
       salary_amount: salary_amount === '' ? null : Number(salary_amount),
     };
-    if (type === 'EMPLOYEE') body.roles = roleCodes;
+    if (type === 'EMPLOYEE' && canAssignRoles) body.roles = roleCodes;
     if (canLoginType) {
       body.can_login = can_login;
       if (can_login) {
@@ -268,6 +278,11 @@ function MasterForm({ type, singular, master, onClose }: { type: MasterType; sin
 
   const company = type !== 'EMPLOYEE';
   const pickRoles = useMemo(() => roles.rows, [roles.rows]);
+  const selectedRole = f.roles[0] ?? '';
+  const selectedRoleInfo = useMemo(
+    () => pickRoles.find((r) => r.code === selectedRole),
+    [pickRoles, selectedRole],
+  );
 
   return (
     <Modal
@@ -345,23 +360,23 @@ function MasterForm({ type, singular, master, onClose }: { type: MasterType; sin
           </div>
         </div>
 
-        {type === 'EMPLOYEE' && (
+        {type === 'EMPLOYEE' && canAssignRoles && (
           <div>
-            <SectionTitle>Roles</SectionTitle>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {pickRoles.map((r) => (
-                <Checkbox
-                  key={r.id}
-                  label={
-                    <span>
-                      {r.name}
-                      {r.description && <span className="block text-[11px] text-muted-foreground">{r.description}</span>}
-                    </span>
-                  }
-                  checked={f.roles.includes(r.code)}
-                  onChange={(on) => setF((p) => ({ ...p, roles: on ? [...p.roles, r.code] : p.roles.filter((c) => c !== r.code) }))}
-                />
-              ))}
+            <SectionTitle>Role</SectionTitle>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Select
+                label="Employee role"
+                placeholder="Select a role"
+                value={selectedRole}
+                onChange={(e) =>
+                  setF((p) => ({
+                    ...p,
+                    roles: e.target.value ? [e.target.value] : [],
+                  }))
+                }
+                options={pickRoles.map((r) => ({ value: r.code, label: r.name }))}
+                hint={selectedRoleInfo?.description}
+              />
             </div>
           </div>
         )}

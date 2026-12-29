@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Pencil, Trash2 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAction, useApiQuery } from '@/hooks/use-api';
-import { isAdmin } from '@/lib/access';
+import { can } from '@/lib/access';
 import { findProjectNavItem, projectNavFor } from '@/lib/project-workspace';
 import type { Project, ProjectModuleKey } from '@/lib/types';
 import { Button, ErrorNote, Spinner, StatusBadge } from '@/components/erp/ui';
@@ -21,7 +21,8 @@ export default function ProjectDetailPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
-  const admin = isAdmin(user);
+  const canEdit = can(user, 'projects', 'EDIT');
+  const canDelete = can(user, 'projects', 'DELETE');
 
   const { data: p, isLoading, error } = useApiQuery<Project>(`/projects/${id}`);
   const [editing, setEditing] = useState(false);
@@ -54,22 +55,26 @@ export default function ProjectDetailPage() {
             <span className="font-mono">{p.code}</span> · {p.client?.name ?? 'No client'} {p.site_name && `· ${p.site_name}`}
           </p>
         </div>
-        {admin && (
+        {(canEdit || canDelete) && (
           <div className="flex gap-2">
-            <Button variant="outline" icon={Pencil} onClick={() => setEditing(true)}>
-              Edit
-            </Button>
-            <Button
-              variant="outline"
-              icon={Trash2}
-              onClick={() =>
-                confirmThen('Delete this project? Only projects without tasks, requests or extra works can be deleted.', () =>
-                  act.mutate({ method: 'del', path: `/projects/${p.id}`, success: 'Project deleted' }, { onSuccess: () => navigate('/projects') }),
-                )
-              }
-            >
-              Delete
-            </Button>
+            {canEdit && (
+              <Button variant="outline" icon={Pencil} onClick={() => setEditing(true)}>
+                Edit
+              </Button>
+            )}
+            {canDelete && (
+              <Button
+                variant="outline"
+                icon={Trash2}
+                onClick={() =>
+                  confirmThen('Delete this project? Only projects without tasks, requests or extra works can be deleted.', () =>
+                    act.mutate({ method: 'del', path: `/projects/${p.id}`, success: 'Project deleted' }, { onSuccess: () => navigate('/projects') }),
+                  )
+                }
+              >
+                Delete
+              </Button>
+            )}
           </div>
         )}
       </div>

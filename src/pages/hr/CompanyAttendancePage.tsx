@@ -19,7 +19,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAction, useApiQuery } from '@/hooks/use-api';
 import { useProjectOptions } from '@/hooks/use-lookups';
-import { hasRole, ROLE, SITE_ROLES } from '@/lib/access';
+import { can } from '@/lib/access';
 import { api } from '@/lib/api';
 import { evaluateAttendancePunch, isDateLocked, useAttendanceRules } from '@/lib/attendance-rules';
 import { expandDateRange, leaveTypeLabel, useLeaveRequests, type LeaveRequest } from '@/lib/leave-requests';
@@ -67,7 +67,8 @@ export default function CompanyAttendancePage() {
   const { policy } = useAttendanceRules();
   const { rows: leaveRequests } = useLeaveRequests();
   const pendingLeaves = leaveRequests.filter((l) => l.status === 'PENDING').length;
-  const marker = hasRole(user, ROLE.ACCOUNTANT, ...SITE_ROLES);
+  const marker = can(user, 'attendance', 'MARK_MANUAL_ATTENDANCE');
+  const canApproveLeave = can(user, 'leaves', 'APPROVE_LEAVE') || can(user, 'leaves', 'APPROVE');
   const [tab, setTab] = useState<Tab>(marker ? 'daily' : 'records');
 
   return (
@@ -102,7 +103,7 @@ export default function CompanyAttendancePage() {
       {tab === 'daily' && marker && <DailyRegister />}
       {tab === 'monthly' && marker && <MonthlySheet />}
       {tab === 'records' && <CompanyRecords marker={marker} />}
-      {tab === 'leaves' && <LeaveRequestsTab />}
+      {tab === 'leaves' && <LeaveRequestsTab canApproveLeave={canApproveLeave} />}
     </div>
   );
 }
@@ -543,7 +544,7 @@ function CompanyRecords({ marker }: { marker: boolean }) {
 
 /* ───────────── Leave requests approval ───────────── */
 
-function LeaveRequestsTab() {
+function LeaveRequestsTab({ canApproveLeave }: { canApproveLeave: boolean }) {
   const { user } = useAuth();
   const qc = useQueryClient();
   const { rows, updateRequest } = useLeaveRequests();
@@ -668,7 +669,7 @@ function LeaveRequestsTab() {
             header: '',
             className: 'text-right',
             cell: (r) =>
-              r.status === 'PENDING' ? (
+              canApproveLeave && r.status === 'PENDING' ? (
                 <div className="flex justify-end gap-1">
                   <IconButton icon={Check} title="Approve leave" onClick={() => approve(r)} />
                   <IconButton icon={X} danger title="Reject leave" onClick={() => reject(r)} />

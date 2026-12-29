@@ -4,7 +4,7 @@ import { AlertTriangle, Ban, IndianRupee, Pencil, Plus, ShoppingCart, Trash2, Wa
 import { useAuth } from '@/contexts/AuthContext';
 import { useAction, useApiQuery } from '@/hooks/use-api';
 import { useMasterOptions, useMaterialOptions, useProjectOptions } from '@/hooks/use-lookups';
-import { hasRole, ROLE } from '@/lib/access';
+import { can } from '@/lib/access';
 import { date, money, toInputDate } from '@/lib/format';
 import type { Purchase } from '@/lib/types';
 import { Button, Callout, Checkbox, DataTable, Empty, FilterBar, IconButton, Input, KeyValue, Modal, PageHeader, SearchBox, SectionTitle, Select, Spinner, StatCard, TextArea } from '@/components/erp/ui';
@@ -32,6 +32,8 @@ function useSupplierOptions() {
 }
 
 export default function PurchasesPage() {
+  const { user } = useAuth();
+  const canCreate = can(user, 'purchases_vendors', 'CREATE');
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState('');
   const [supplier, setSupplier] = useState('');
@@ -72,9 +74,11 @@ export default function PurchasesPage() {
         title="Purchase entry"
         subtitle="Supplier bills. Lines linked to a material add stock automatically; record payments as they are made."
         actions={
-          <Button icon={Plus} onClick={() => setCreating(true)}>
-            New purchase
-          </Button>
+          canCreate && (
+            <Button icon={Plus} onClick={() => setCreating(true)}>
+              New purchase
+            </Button>
+          )
         }
       />
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -102,9 +106,11 @@ export default function PurchasesPage() {
             title="No purchases found"
             hint="Record a supplier bill to track what you owe and add the materials to stock."
             action={
-              <Button icon={Plus} onClick={() => setCreating(true)}>
-                New purchase
-              </Button>
+              canCreate && (
+                <Button icon={Plus} onClick={() => setCreating(true)}>
+                  New purchase
+                </Button>
+              )
             }
           />
         }
@@ -138,7 +144,7 @@ export default function PurchasesPage() {
 
 function PurchaseForm({ onClose, onCreated }: { onClose: () => void; onCreated: (id: number) => void }) {
   const { user } = useAuth();
-  const canPay = hasRole(user, ROLE.ACCOUNTANT);
+  const canPay = can(user, 'purchases_vendors', 'APPROVE_PAYMENT');
   const suppliers = useSupplierOptions();
   const projects = useProjectOptions({ openOnly: true });
   const materials = useMaterialOptions();
@@ -251,7 +257,9 @@ function PurchaseForm({ onClose, onCreated }: { onClose: () => void; onCreated: 
 
 function PurchaseDetail({ id, onClose }: { id: number; onClose: () => void }) {
   const { user } = useAuth();
-  const canPay = hasRole(user, ROLE.ACCOUNTANT);
+  const canPay = can(user, 'purchases_vendors', 'APPROVE_PAYMENT');
+  const canEdit = can(user, 'purchases_vendors', 'EDIT');
+  const canCancel = can(user, 'purchases_vendors', 'APPROVE');
   const q = useApiQuery<Purchase>(`/purchases/${id}`);
   const act = useAction(['/purchases', '/materials']);
   const [paying, setPaying] = useState(false);
@@ -268,7 +276,7 @@ function PurchaseDetail({ id, onClose }: { id: number; onClose: () => void }) {
         p &&
         p.status === 'RECORDED' && (
           <>
-            {!p.payments?.length && (
+            {canCancel && !p.payments?.length && (
               <Button
                 variant="ghost"
                 icon={Ban}
@@ -281,9 +289,11 @@ function PurchaseDetail({ id, onClose }: { id: number; onClose: () => void }) {
                 Cancel purchase
               </Button>
             )}
-            <Button variant="outline" icon={Pencil} onClick={() => setEditing(true)}>
-              Edit details
-            </Button>
+            {canEdit && (
+              <Button variant="outline" icon={Pencil} onClick={() => setEditing(true)}>
+                Edit details
+              </Button>
+            )}
             {canPay && p.balance > 0 && (
               <Button variant="success" icon={Wallet} onClick={() => setPaying(true)}>
                 Record payment

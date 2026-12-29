@@ -4,7 +4,7 @@ import { Check, Download, FolderPlus, Pencil, Plus, Send, Trash2, X } from 'luci
 import { useAuth } from '@/contexts/AuthContext';
 import { useAction, useApiQuery } from '@/hooks/use-api';
 import { useMasterOptions } from '@/hooks/use-lookups';
-import { hasRole, isAdmin, isClient, ROLE } from '@/lib/access';
+import { can, isClient } from '@/lib/access';
 import { date, money, toInputDate } from '@/lib/format';
 import { downloadQuotationPdf } from '@/lib/pdf';
 import type { Quotation, QuotationItem } from '@/lib/types';
@@ -32,7 +32,7 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export default function QuotationsPage() {
   const { user } = useAuth();
-  const manager = hasRole(user, ROLE.ACCOUNTANT);
+  const canCreate = !isClient(user) && can(user, 'boq_estimation', 'CREATE');
   const [status, setStatus] = useState('');
   const [editing, setEditing] = useState<Quotation | 'new' | null>(null);
   const [viewing, setViewing] = useState<number | null>(null);
@@ -62,7 +62,7 @@ export default function QuotationsPage() {
         title="Quotations"
         subtitle={isClient(user) ? 'Quotations sent to you — review and approve' : 'Estimate work for clients; approved quotations become projects'}
         actions={
-          manager && (
+          canCreate && (
             <Button icon={Plus} onClick={() => setEditing('new')}>
               New quotation
             </Button>
@@ -93,34 +93,42 @@ function QuotationView({ id, onClose, onEdit }: { id: number; onClose: () => voi
   const { data: q, isLoading } = useApiQuery<Quotation>(`/quotations/${id}`);
   const act = useAction(['/quotations', '/projects']);
   const [convert, setConvert] = useState(false);
-  const manager = hasRole(user, ROLE.ACCOUNTANT);
-  const ownerClient = isClient(user) && q?.client_id === user?.id;
+  const clientUser = isClient(user);
+  const canEdit = !clientUser && can(user, 'boq_estimation', 'EDIT');
+  const canDelete = !clientUser && can(user, 'boq_estimation', 'DELETE');
+  const canApprove = !clientUser && can(user, 'boq_estimation', 'APPROVE');
+  const canConvert = !clientUser && can(user, 'projects', 'CREATE');
+  const ownerClient = clientUser && q?.client_id === user?.id;
 
   const footer = q && (
     <>
       <Button variant="outline" icon={Download} onClick={() => downloadQuotationPdf(q)}>
         PDF
       </Button>
-      {manager && (q.status === 'DRAFT' || q.status === 'SENT') && (
+      {canEdit && (q.status === 'DRAFT' || q.status === 'SENT') && (
         <Button variant="outline" icon={Pencil} onClick={() => onEdit(q)}>
           Edit
         </Button>
       )}
-      {manager && q.status === 'DRAFT' && (
+      {q.status === 'DRAFT' && (
         <>
-          <Button
-            variant="outline"
-            icon={Trash2}
-            onClick={() => confirmThen('Delete this draft?', () => act.mutate({ method: 'del', path: `/quotations/${q.id}`, success: 'Draft deleted' }, { onSuccess: onClose }))}
-          >
-            Delete
-          </Button>
-          <Button icon={Send} loading={act.isPending} onClick={() => act.mutate({ method: 'post', path: `/quotations/${q.id}/send`, success: 'Marked as sent to client' })}>
-            Send to client
-          </Button>
+          {canDelete && (
+            <Button
+              variant="outline"
+              icon={Trash2}
+              onClick={() => confirmThen('Delete this draft?', () => act.mutate({ method: 'del', path: `/quotations/${q.id}`, success: 'Draft deleted' }, { onSuccess: onClose }))}
+            >
+              Delete
+            </Button>
+          )}
+          {canEdit && (
+            <Button icon={Send} loading={act.isPending} onClick={() => act.mutate({ method: 'post', path: `/quotations/${q.id}/send`, success: 'Marked as sent to client' })}>
+              Send to client
+            </Button>
+          )}
         </>
       )}
-      {(manager || (ownerClient && q.status === 'SENT')) && (q.status === 'DRAFT' || q.status === 'SENT') && (
+      {(canApprove || (ownerClient && q.status === 'SENT')) && (q.status === 'DRAFT' || q.status === 'SENT') && (
         <>
           <Button
             variant="outline"
@@ -138,7 +146,7 @@ function QuotationView({ id, onClose, onEdit }: { id: number; onClose: () => voi
           </Button>
         </>
       )}
-      {isAdmin(user) && q.status === 'APPROVED' && !q.project_id && (
+      {canConvert && q.status === 'APPROVED' && !q.project_id && (
         <Button icon={FolderPlus} onClick={() => setConvert(true)}>
           Convert to project
         </Button>
